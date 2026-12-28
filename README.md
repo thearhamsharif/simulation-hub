@@ -30,17 +30,15 @@ A state-of-the-art **Discrete Event Simulation (DES)** tool designed for modelin
   - **JSON-LD Structured Data**: Implemented `WebApplication` and `Article` schemas for optimal search engine indexing.
   - **Social Meta Tags**: Complete Open Graph and Twitter Card integration for consistent social sharing.
   - **Semantic HTML**: Optimized structure for search crawlers and performance.
-- **High-End Accessibility**:
-  - **WCAG 2.2 AAA Compliance**: Optimized for the highest accessibility standards.
-  - **ARIA Landmarks & Labels**: Full support for screen readers with proper landmarks and descriptive labels.
-  - **Dynamic Life Regions**: Uses `aria-live="polite"` for seamless updates.
-  - **A11y Formulas**: Mathematical expressions annotated with ARIA descriptions for full screen-reader clarity.
+- **Accessibility Features**:
+  - Semantic page landmarks, form labels, and skip navigation.
+  - Selected dynamic results use ARIA live regions.
+  - Mathematical expressions include descriptive labels where provided.
 
-## 💰 Monetization & Verification
+## 💰 Monetization
 
-- **Integrated Monetization**: Uses **Monetag** for banner and native ad placements.
-- **Authorized Digital Sellers**: Implementation of `ads.txt` for ad network transparency.
-- **Domain Verification**: Integrated ownership verification via meta tags.
+- Monetag scripts and page ad placeholders are temporarily disabled in the HTML files.
+- `ads.txt` remains in the repository for when ad placements are enabled again.
 
 ## 🛠️ Technical Background
 

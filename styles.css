@@ -402,11 +402,13 @@ tr:last-child td {
   padding: 20px 10px 40px 10px;
   background: #fdfdfd;
   border-radius: 8px;
+  overflow-x: auto;
 }
 
 .gantt-chart {
   display: flex;
   height: 70px;
+  min-width: 760px;
   background-color: #f0f0f0;
   border: 1px solid #ddd;
   border-radius: 6px;
@@ -422,6 +424,8 @@ tr:last-child td {
   font-size: 0.7rem;
   color: white;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   position: relative;
   transition: transform 0.2s ease, filter 0.2s ease;
   cursor: default;
@@ -430,6 +434,30 @@ tr:last-child td {
 .gantt-item.service {
   background: linear-gradient(180deg, var(--primary-color) 0%, var(--primary-dark) 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gantt-item.priority-1,
+.gantt-legend-service.priority-1 {
+  --priority-color: #b91c1c;
+  background: var(--priority-color);
+}
+
+.gantt-item.priority-2,
+.gantt-legend-service.priority-2 {
+  --priority-color: #a16207;
+  background: var(--priority-color);
+}
+
+.gantt-item.priority-3,
+.gantt-legend-service.priority-3 {
+  --priority-color: #0f766e;
+  background: var(--priority-color);
+}
+
+.gantt-item.preempted {
+  background: repeating-linear-gradient(135deg, var(--priority-color) 0, var(--priority-color) 7px, #1e293b 7px, #1e293b 10px);
+  outline: 2px dashed #7c2d12;
+  outline-offset: -3px;
 }
 
 .gantt-item.idle {
@@ -443,6 +471,7 @@ tr:last-child td {
   position: relative;
   height: 20px;
   margin-top: 5px;
+  min-width: 760px;
 }
 
 .axis-tick {
@@ -450,6 +479,34 @@ tr:last-child td {
   top: 0;
   font-size: 0.7rem;
   color: var(--light-text);
+}
+
+.gantt-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.55rem;
+  margin-top: 0.75rem;
+  color: var(--light-text);
+  font-size: 0.8rem;
+}
+
+.gantt-legend-service,
+.gantt-legend-preempted,
+.gantt-legend-idle {
+  display: inline-block;
+  width: 1rem;
+  height: 0.75rem;
+  border-radius: 2px;
+}
+
+.gantt-legend-preempted {
+  background: repeating-linear-gradient(135deg, #0f766e 0, #0f766e 5px, #1e293b 5px, #1e293b 8px);
+}
+
+.gantt-legend-idle {
+  background: #e2e8f0;
+  border: 1px solid #cbd5e1;
 }
 
 /* Visuals Grid */

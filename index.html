@@ -28,8 +28,10 @@
     <link rel="icon" type="image/png" href="assets/favicon.png">
 
     <link rel="stylesheet" href="styles.css">
+    <!-- Monetag temporarily disabled.
     <meta name="monetag" content="bee728f39473aea183a467a6b3e1816b">
     <script src="https://3nbf4.com/pfe/current/tag.min.js?z=10597454" data-cfasync="false" async></script>
+    -->
 
     <!-- Structured Data (JSON-LD) -->
     <script type="application/ld+json">
@@ -83,12 +85,11 @@
       </nav>
     </header>
 
+    <!-- Advertisement placeholder temporarily disabled.
     <div class="ad-container ad-top-banner" role="complementary" aria-label="Top Banner Advertisement">
-      <div class="ad-placeholder-text">
-        <!-- Replace this div with your Ad Network's Top Banner script -->
-        Top Banner Advertisement Slot
-      </div>
+      <div class="ad-placeholder-text">Top Banner Advertisement Slot</div>
     </div>
+    -->
 
     <main class="container" id="main-content">
       <!-- Input Section -->
@@ -121,7 +122,12 @@
           </div>
           <div class="input-group">
             <label for="customerCount">No. of Customers (N)</label>
-            <input type="number" id="customerCount" value="10" min="1" aria-label="Number of customers to simulate">
+            <input type="number" id="customerCount" value="10" min="1" max="1000" step="1" aria-label="Number of customers to simulate (maximum 1000)">
+          </div>
+          <div class="input-group">
+            <label for="randomSeed">Random Seed (optional)</label>
+            <input type="number" id="randomSeed" min="0" max="4294967295" step="1" placeholder="Leave blank for random" aria-describedby="seedHelp">
+            <span id="seedHelp" class="help-text">Use the same seed and settings to reproduce a simulation. Range: 0 to 4,294,967,295.</span>
           </div>
           <div class="input-group">
             <label for="arrivalDist">Arrival Distribution</label>
@@ -213,6 +219,7 @@
       <!-- Steady State Results (Optional based on Image 4) -->
       <section id="steadyStateSection" class="card" style="display: none;" aria-label="Theoretical Steady-State Analytics">
         <h2 class="section-title">Queuing Simulation Results (Theoretical)</h2>
+        <p class="help-text" style="margin-bottom: 1.5rem;">These analytical estimates use standard model assumptions and do not account for the selected priority discipline. Compare them with the simulation results with that limitation in mind.</p>
         <div class="metrics-grid">
           <div class="metric-card blue" aria-live="polite">
             <h3>Queue Utilization</h3>
@@ -278,6 +285,7 @@
             <div id="ganttChart" role="img" aria-label="Visual Gantt chart of server activity"></div>
             <div class="gantt-axis" id="ganttAxis" aria-hidden="true"></div>
           </div>
+          <p class="gantt-legend"><span class="gantt-legend-service priority-1"></span> P1 (highest) <span class="gantt-legend-service priority-2"></span> P2 <span class="gantt-legend-service priority-3"></span> P3 (lowest) <span class="gantt-legend-preempted"></span> Interrupted service <span class="gantt-legend-idle"></span> Idle</p>
         </div>
 
         <div class="visuals-grid">
@@ -297,13 +305,12 @@
             <h3>Turn Around Time vs Service Time</h3>
             <canvas id="turnAroundTimeChart" role="img" aria-label="Bar chart showing turnaround vs service time per customer" aria-describedby="simulationTable"></canvas>
           </div>
+          <!-- Native advertisement placeholder temporarily disabled.
           <div class="ad-card scatter-card" role="complementary" aria-labelledby="ad-growth-title">
             <h3 id="ad-growth-title">Simulating Growth?</h3>
-            <div class="ad-placeholder-text" aria-label="Native Analytics Advertisement Slot">
-              <!-- Native Ad Slot: Matches chart layout -->
-              Native Analytics Advertisement
-            </div>
+            <div class="ad-placeholder-text" aria-label="Native Analytics Advertisement Slot">Native Analytics Advertisement</div>
           </div>
+          -->
           <div class="chart-card scatter-card">
             <h3>Scatter Plot (Arrival vs End Time)</h3>
             <canvas id="scatterPlotCanvas" role="img" aria-label="Scatter plot showing arrival times vs completion times"></canvas>
@@ -312,13 +319,12 @@
             <h3>Queue Length over Time</h3>
             <canvas id="queueTimelineCanvas" role="img" aria-label="Line chart showing number of customers in queue over time" aria-describedby="analytics-section-desc"></canvas>
           </div>
+          <!-- Native advertisement placeholder temporarily disabled.
           <div class="ad-card scatter-card" role="complementary" aria-labelledby="ad-workflow-title">
             <h3 id="ad-workflow-title">Optimize Your Workflow</h3>
-            <div class="ad-placeholder-text" aria-label="Second Native Ad Slot">
-              <!-- Second Native Ad Slot -->
-              Native Vertical Advertisement
-            </div>
+            <div class="ad-placeholder-text" aria-label="Second Native Ad Slot">Native Vertical Advertisement</div>
           </div>
+          -->
           <div class="chart-card scatter-card">
             <h3>Cost Breakdown (Server vs Waiting)</h3>
             <canvas id="costBreakdownCanvas" role="img" aria-label="Bar chart showing breakdown of server vs waiting costs" aria-describedby="steadyStateSection"></canvas>
@@ -327,12 +333,11 @@
       </section>
     </main>
 
+    <!-- Advertisement placeholder temporarily disabled.
     <div class="ad-container" role="complementary" aria-label="Footer Advertisement">
-      <div class="ad-placeholder-text">
-        <!-- Replace this div with your Ad Network's Footer/In-feed script -->
-        Bottom Content Advertisement Slot
-      </div>
+      <div class="ad-placeholder-text">Bottom Content Advertisement Slot</div>
     </div>
+    -->
 
     <footer style="text-align: center; padding: 2rem; color: var(--light-text); font-size: 0.9rem;">
       &copy; <span id="current-year"></span> Simulation & Modeling Analysis Hub. All Rights Reserved.

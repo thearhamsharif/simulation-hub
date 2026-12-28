@@ -3,6 +3,8 @@ document.getElementById('resetBtn').addEventListener('click', resetSimulation);
 document.getElementById('queuingModel').addEventListener('change', onModelChange);
 onModelChange(); // Initialize labels
 
+let lastSimulationSettings = null;
+
 // Set current year in footer
 const yearSpan = document.getElementById('current-year');
 if (yearSpan) {
@@ -103,7 +105,8 @@ function runSimulation() {
       { id: 'lambda', label: 'Arrival Rate (\u03BB)', type: 'float', min: 0.0001 },
       { id: 'mu', label: 'Service Rate (\u03BC)', type: 'float', min: 0.0001 },
       { id: 'serverCount', label: 'Server Count (c)', type: 'int', min: 1 },
-      { id: 'customerCount', label: 'Customer Count (N)', type: 'int', min: 1 },
+      { id: 'customerCount', label: 'Customer Count (N)', type: 'int', min: 1, max: 1000 },
+      { id: 'randomSeed', label: 'Random Seed', type: 'int', min: 0, max: 4294967295, optional: true },
       { id: 'serverCost', label: 'Server Cost', type: 'float', min: 0 },
       { id: 'waitCost', label: 'Waiting Cost', type: 'float', min: 0 }
     ];
@@ -121,21 +124,30 @@ function runSimulation() {
       const raw = el.value.trim();
 
       if (raw === "") {
+        if (field.optional) continue;
         showError(`Please enter a value for ${field.label}.`);
         el.focus();
         return;
       }
 
-      const val = field.type === 'int' ? parseInt(raw) : parseFloat(raw);
+      const val = Number(raw);
 
-      if (isNaN(val)) {
-        showError(`The value for ${field.label} must be a number.`);
+      if (!Number.isFinite(val) || (field.type === 'int' && !Number.isInteger(val))) {
+        showError(field.type === 'int'
+          ? `The value for ${field.label} must be a whole number.`
+          : `The value for ${field.label} must be a finite number.`);
         el.focus();
         return;
       }
 
       if (val < field.min) {
         showError(`${field.label} must be at least ${field.min}.`);
+        el.focus();
+        return;
+      }
+
+      if (field.max !== undefined && val > field.max) {
+        showError(`${field.label} must be no greater than ${field.max.toLocaleString()}.`);
         el.focus();
         return;
       }
@@ -148,6 +160,7 @@ function runSimulation() {
     const mu = values.mu;
     const serverCount = values.serverCount;
     const customerCount = values.customerCount;
+    const seed = values.randomSeed ?? null;
     const capacity = values.capacity || 999;
     const serverCostPH = values.serverCost;
     const waitCostPH = values.waitCost;
@@ -172,6 +185,19 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
       return;
     }
 
+    lastSimulationSettings = {
+      model,
+      customers: customerCount,
+      servers: serverCount,
+      arrivalRate: lambda,
+      serviceRate: mu,
+      arrivalDistribution: arrivalDist,
+      serviceDistribution: serviceDist,
+      priority: priorityModel,
+      capacity: isFinite ? capacity : 'Unlimited',
+      seed: seed === null ? 'Random (not specified)' : seed
+    };
+
     // Show result sections with simple display and optional fade
     const sections = ['metricsSection', 'tableSection', 'chartsSection', 'steadyStateSection'];
     sections.forEach(id => {
@@ -187,7 +213,7 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
     simulateBtn.innerText = "SIMULATING...";
 
     setTimeout(() => {
-      const simulationData = generateSimulationData(customerCount, lambda, mu, arrivalDist, serviceDist, serverCount, capacity, priorityModel);
+      const simulationData = generateSimulationData(customerCount, lambda, mu, arrivalDist, serviceDist, serverCount, capacity, priorityModel, seed);
       updateUI(simulationData, lambda, mu, arrivalDist, serviceDist, serverCount, capacity, serverCostPH, waitCostPH, customerCount);
 
       simulateBtn.disabled = false;
@@ -201,30 +227,46 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
   }
 }
 
-function getRandomFromDist(type, rate) {
+function createSeededRandom(seed) {
+  let state = seed >>> 0;
+  return function () {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function getRandomFromDist(type, rate, random = Math.random) {
   const mean = 1 / rate;
   switch (type) {
     case 'EXPO':
-      return -Math.log(1 - Math.random()) * mean;
+      return -Math.log(1 - random()) * mean;
     case 'UNIF':
       // Uniform between 0.5*mean and 1.5*mean
-      return mean * (0.5 + Math.random());
+      return mean * (0.5 + random());
     case 'DET':
       return mean;
     case 'NORM':
       // Box-Muller transform for normal distribution
-      let u = 0, v = 0;
-      while (u === 0) u = Math.random();
-      while (v === 0) v = Math.random();
-      let standardNormal = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-      // stdDev = 0.2 * mean for some variation
-      return Math.max(0.1, mean + standardNormal * (0.2 * mean));
+      // Draw from a positive-truncated normal with stdDev = 0.2 * mean.
+      // Rejection sampling avoids an arbitrary absolute floor that changes the scale.
+      for (;;) {
+        let u = 0, v = 0;
+        while (u === 0) u = random();
+        while (v === 0) v = random();
+        const standardNormal = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+        const sample = mean + standardNormal * (0.2 * mean);
+        if (sample > 0) return sample;
+      }
     default:
       return mean;
   }
 }
 
-function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel) {
+function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel, seed = null) {
+  const random = seed === null ? Math.random : createSeededRandom(seed);
   let data = [];
   let dropped = 0;
   let currentSimTime = 0;
@@ -238,13 +280,13 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
   let arrivals = [];
   let tempTime = 0;
   for (let i = 1; i <= n; i++) {
-    const interArrival = getRandomFromDist(arrivalDist, lambda);
+    const interArrival = getRandomFromDist(arrivalDist, lambda, random);
     tempTime += interArrival;
     arrivals.push({
       id: i,
       arrivalTime: tempTime,
-      priority: Math.floor(Math.random() * 3) + 1,
-      serviceTime: Math.max(1, getRandomFromDist(serviceDist, mu)),
+      priority: Math.floor(random() * 3) + 1,
+      serviceTime: getRandomFromDist(serviceDist, mu, random),
       remainingServiceTime: 0, // Initialized on arrival
       responseTime: -1,
       startTime: -1
@@ -276,9 +318,10 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
         }
 
         // PREEMPTION LOGIC
-        if (priorityModel === 'PR') {
+        if (priorityModel === 'PR' && waitingBuffer.length > 0) {
+          const highestWaitingPriority = waitingBuffer[0].priority;
           let preemptableIdx = -1;
-          let lowestPriorityOnServer = incoming.priority;
+          let lowestPriorityOnServer = highestWaitingPriority;
 
           for (let s = 0; s < servers; s++) {
             if (serversStatus[s] && serversStatus[s].cust.priority > lowestPriorityOnServer) {
@@ -293,10 +336,10 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
             preempted.cust.remainingServiceTime -= served;
 
             serverOccupancy[preemptableIdx].push({
-              type: 'service',
+              type: 'preempted',
               start: preempted.lastStart,
               end: currentSimTime,
-              label: `Cust ${preempted.cust.id} (P)`
+              label: `Cust ${preempted.cust.id} · P${preempted.cust.priority} · interrupted`
             });
 
             waitingBuffer.push(preempted.cust);
@@ -358,7 +401,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
             type: 'service',
             start: serversStatus[s].lastStart,
             end: currentSimTime,
-            label: `Cust ${finished.id}`
+            label: `Cust ${finished.id} · P${finished.priority}`
           });
 
           data.push(finished);
@@ -616,18 +659,37 @@ function renderGanttChart(occupancy) {
     serverRow.style.marginBottom = '10px';
 
     let busyTime = 0;
+    let cursor = 0;
+    const addIdleSegment = (start, end) => {
+      const idleDuration = end - start;
+      if (idleDuration <= 0) return;
+      const idle = document.createElement('div');
+      idle.className = 'gantt-item idle';
+      idle.style.flex = `0 0 ${idleDuration / totalTime * 100}%`;
+      idle.setAttribute('aria-hidden', 'true');
+      idle.title = `Server ${idx + 1} | Idle: ${start.toFixed(2)} to ${end.toFixed(2)} | Duration ${idleDuration.toFixed(2)}`;
+      serverRow.appendChild(idle);
+    };
+
     serverItems.forEach(item => {
-      const width = (item.end - item.start) / totalTime * 100;
+      addIdleSegment(cursor, item.start);
+      const duration = item.end - item.start;
+      const width = duration / totalTime * 100;
       const div = document.createElement('div');
-      div.className = `gantt-item ${item.type}`;
-      div.style.width = `${width}%`;
+      const priority = item.label.match(/P(\d+)/)?.[1] || '3';
+      div.className = `gantt-item ${item.type} priority-${priority}${item.label.includes('interrupted') ? ' preempted' : ''}`;
+      div.style.flex = `0 0 ${width}%`;
+      div.textContent = width >= 8 ? `C${item.label.match(/Cust (\d+)/)?.[1] || ''} · P${item.label.match(/P(\d+)/)?.[1] || ''}` : '';
       div.tabIndex = 0;
       div.setAttribute('role', 'img');
-      div.setAttribute('aria-label', `Server ${idx + 1} | ${item.label}: ${item.start.toFixed(2)} to ${item.end.toFixed(2)}`);
-      div.title = `Server ${idx + 1} | ${item.label}: ${item.start.toFixed(2)} - ${item.end.toFixed(2)}`;
+      const detail = `Server ${idx + 1} | ${item.label} | ${item.start.toFixed(2)} to ${item.end.toFixed(2)} | Duration ${duration.toFixed(2)}`;
+      div.setAttribute('aria-label', detail);
+      div.title = detail;
       serverRow.appendChild(div);
-      if (item.type === 'service') busyTime += (item.end - item.start);
+      if (item.type === 'service' || item.type === 'preempted') busyTime += duration;
+      cursor = Math.max(cursor, item.end);
     });
+    addIdleSegment(cursor, totalTime);
 
     const rowLabel = document.createElement('div');
     rowLabel.style.fontSize = '0.7rem';
@@ -939,23 +1001,32 @@ function drawScatterPlot(ctx, customers) {
   ctx.fillText("End Time", 740, 97);
 }
 
-// Download Table as CSV
+// Download simulation settings and result table as a properly escaped CSV.
 document.querySelector('.btn-download').addEventListener('click', () => {
   const table = document.getElementById('simulationTable');
-  let csv = [];
-  for (let i = 0; i < table.rows.length; i++) {
-    let row = [], cols = table.rows[i].cells;
-    for (let j = 0; j < cols.length; j++) row.push(cols[j].innerText);
-    csv.push(row.join(","));
+  const csv = [['Simulation Setting', 'Value']];
+  if (lastSimulationSettings) {
+    Object.entries(lastSimulationSettings).forEach(([key, value]) => csv.push([key, value]));
+    csv.push(['Dropped customers', document.getElementById('droppedCount').innerText]);
   }
-  const csvContent = "data:text/csv;charset=utf-8," + csv.join("\n");
-  const encodedUri = encodeURI(csvContent);
-  const link = document.createElement("a");
-  link.setAttribute("href", encodedUri);
-  link.setAttribute("download", "simulation_results.csv");
+  csv.push([], ['Customer Results']);
+  for (let i = 0; i < table.rows.length; i++) {
+    const cells = table.rows[i].cells;
+    const row = [];
+    for (let j = 0; j < cells.length; j++) row.push(cells[j].innerText.trim());
+    csv.push(row);
+  }
+
+  const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const csvContent = '\uFEFF' + csv.map(row => row.map(escapeCsv).join(',')).join('\r\n');
+  const blobUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.setAttribute('href', blobUrl);
+  link.setAttribute('download', 'simulation_results.csv');
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 });
 
 
@@ -1002,6 +1073,7 @@ function resetSimulation() {
   document.getElementById('priorityModel').value = 'FIFO';
   document.getElementById('serverCost').value = 50;
   document.getElementById('waitCost').value = 20;
+  document.getElementById('randomSeed').value = '';
 
   onModelChange(); // Refresh label states
 
