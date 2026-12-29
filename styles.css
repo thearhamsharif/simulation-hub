@@ -189,7 +189,7 @@ body {
 .advanced-options > summary,
 .nested-settings > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
   cursor: pointer;
@@ -219,6 +219,7 @@ body {
   border-radius: 50%;
   background: var(--primary-light);
   color: var(--primary-dark);
+  line-height: 1;
 }
 
 .advanced-options[open] > summary::before,
@@ -252,6 +253,122 @@ body {
 
 .nested-settings .input-grid {
   gap: 1rem;
+}
+
+.first-run-guide {
+  margin-bottom: 1.25rem;
+  padding: 1.1rem 1.3rem;
+}
+
+.first-run-guide > summary {
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.first-run-guide[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.first-run-guide p,
+.first-run-guide ol {
+  max-width: 78ch;
+  line-height: 1.6;
+}
+
+.first-run-guide ol {
+  margin: 0.65rem 0 0 1.25rem;
+  padding-left: 0.5rem;
+}
+
+.first-run-guide li + li {
+  margin-top: 0.3rem;
+}
+
+.extended-results > * + * {
+  margin-top: 1.25rem;
+}
+
+.extended-results > .section-title {
+  margin-bottom: 0.25rem;
+}
+
+.extended-results > .help-text {
+  margin-bottom: 0;
+  padding: 1rem 1.1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.extended-results .table-responsive {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.extended-results table {
+  margin: 0;
+}
+
+.priority-results-table table {
+  min-width: 540px;
+}
+
+.comparison-results-table table {
+  min-width: 740px;
+}
+
+.extended-results th,
+.extended-results td {
+  padding: 0.8rem 0.9rem;
+}
+
+.extended-results .nested-settings {
+  margin-top: 1.5rem;
+  padding: 0 1rem 1rem;
+}
+
+.extended-results .nested-settings > summary {
+  padding: 1rem 0;
+  line-height: 1.45;
+}
+
+.extended-results .nested-settings .input-grid {
+  margin: 0.75rem 0 1.2rem;
+  gap: 1.1rem 1.25rem;
+}
+
+.extended-results button {
+  display: block;
+  margin: 1.2rem auto;
+  text-align: center;
+}
+
+.extended-results .comparison-action {
+  width: min(100%, 280px);
+}
+
+.extended-results .button-area {
+  justify-content: center;
+  margin: 1.4rem 0;
+}
+
+.extended-results .nested-settings > summary {
+  margin-bottom: 0.25rem;
+}
+
+.comparison-recommendation {
+  margin: 1.4rem 0 1.1rem !important;
+  padding: 1rem 0 !important;
+}
+
+.comparison-recommendation:empty {
+  display: none;
+}
+
+.extended-results .comparison-recommendation + .table-responsive {
+  margin-top: 1rem;
 }
 
 .input-section > .button-area {
@@ -614,6 +731,19 @@ tr:last-child td {
   color: #94a3b8;
   font-style: italic;
   background-image: repeating-linear-gradient(45deg, transparent, transparent 5px, rgba(0, 0, 0, 0.02) 5px, rgba(0, 0, 0, 0.02) 10px);
+}
+
+.gantt-item.downtime,
+.gantt-legend-downtime {
+  background: repeating-linear-gradient(135deg, #475569 0, #475569 6px, #cbd5e1 6px, #cbd5e1 9px);
+  color: #0f172a;
+}
+
+.gantt-legend-downtime {
+  display: inline-block;
+  width: 1rem;
+  height: 0.75rem;
+  border-radius: 2px;
 }
 
 .gantt-axis {

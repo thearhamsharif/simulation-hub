@@ -25,6 +25,9 @@ A state-of-the-art **Discrete Event Simulation (DES)** tool designed for modelin
   - **Queue Timeline plots**: Visualize queue length fluctuations over time.
   - **Metric Breakdowns**: Detailed bars and scatter plots for Wait Time, Service Time, and Response Time.
 - **Experiment Tools**: Configurable priority mixes and class service rates, independent replications, warm-up periods, reproducible seeds, input presets, and CSV/JSON/printable report exports.
+- **Decision Support**: Approximate 95% confidence intervals, customer wait/turnaround percentiles, SLA attainment, P1/P2/P3 breakdowns, and a server-count sweep that recommends the lowest-cost configuration meeting an average-wait target.
+- **Operational Scenarios**: Piecewise exponential arrival rates, staffing schedules, per-server downtime, optional waiting-queue abandonment, and FIFO/NP/PR comparisons.
+- **Local Experiments**: Recent run setups are saved in browser storage for quick reuse. A copy-summary action is available for notes and reports.
 
 ## 🌐 Professional SEO & Accessibility
 
@@ -62,6 +65,8 @@ The simulator is built using a **Discrete Event Simulation (DES)** engine implem
 - **Call center**: M/G/5 with 3 arrivals/hour, 0.8 services/hour per server, exponential arrivals, uniform service times, non-preemptive priority, and a 20/30/50 P1/P2/P3 mix.
 
 Presets are starting examples; adjust rates, shares, and costs to fit the system being modeled.
+
+Optional schedules use hours from simulation start. Arrival-rate schedules use `hour:rate` entries separated by commas (for example `0:2, 8:4, 16:2`) and require exponential arrivals. Staffing uses `hour:active-server-count` with the server count input as its maximum. Downtime uses `server:start-end` entries separated by semicolons (for example `1:2-3; 2:5-6`). A positive abandonment wait limit removes customers who remain queued beyond that time. These operational changes are included in simulation summaries; theoretical steady-state estimates do not model them.
 
 ## 🧰 Local Development
 

@@ -34,6 +34,10 @@ function applyInputPreset(name) {
   document.getElementById('priority1Mu').value = '';
   document.getElementById('priority2Mu').value = '';
   document.getElementById('priority3Mu').value = '';
+  document.getElementById('arrivalSchedule').value = '';
+  document.getElementById('staffingSchedule').value = '';
+  document.getElementById('serverDowntime').value = '';
+  document.getElementById('maxWaitBeforeAbandon').value = 0;
   document.getElementById('serverCost').value = preset.serverCost;
   document.getElementById('waitCost').value = preset.waitCost;
   document.getElementById('randomSeed').value = '';
@@ -51,6 +55,8 @@ if (yearSpan) {
 
 function onModelChange() {
   const model = document.getElementById('queuingModel').value;
+  const prioritySettings = document.getElementById('prioritySettings');
+  if (prioritySettings) prioritySettings.hidden = document.getElementById('priorityModel').value === 'FIFO';
   const serverInput = document.getElementById('serverCount');
   const arrivalSelect = document.getElementById('arrivalDist');
   const serviceSelect = document.getElementById('serviceDist');
@@ -136,6 +142,8 @@ function onModelChange() {
   }
 }
 
+document.getElementById('priorityModel').addEventListener('change', onModelChange);
+
 function runSimulation() {
   try {
     // 1. Define fields to validate
@@ -147,6 +155,8 @@ function runSimulation() {
       { id: 'randomSeed', label: 'Random Seed', type: 'int', min: 0, max: 4294967295, optional: true },
       { id: 'replicationCount', label: 'Independent Replications', type: 'int', min: 1, max: 20 },
       { id: 'warmupTime', label: 'Warm-up Time (hours)', type: 'float', min: 0, max: 10000 },
+      { id: 'slaTarget', label: 'SLA wait target (hours)', type: 'float', min: 0, max: 10000 },
+      { id: 'maxWaitBeforeAbandon', label: 'Abandon after wait (hours)', type: 'float', min: 0, max: 10000 },
       { id: 'priority1Share', label: 'P1 Arrivals (%)', type: 'int', min: 0, max: 100 },
       { id: 'priority2Share', label: 'P2 Arrivals (%)', type: 'int', min: 0, max: 100 },
       { id: 'priority3Share', label: 'P3 Arrivals (%)', type: 'int', min: 0, max: 100 },
@@ -222,6 +232,27 @@ function runSimulation() {
     const arrivalDist = document.getElementById('arrivalDist').value;
     const serviceDist = document.getElementById('serviceDist').value;
     const priorityModel = document.getElementById('priorityModel').value;
+    const arrivalSchedule = parsePiecewiseSchedule(document.getElementById('arrivalSchedule').value, 'Arrival schedule', 10000, true);
+    const staffingSchedule = parsePiecewiseSchedule(document.getElementById('staffingSchedule').value, 'Staffing schedule', serverCount, true);
+    const downtime = parseDowntimeSchedule(document.getElementById('serverDowntime').value, serverCount);
+    if (arrivalSchedule.length && arrivalDist !== 'EXPO') {
+      showError('Time-varying arrival rates currently require the Exponential arrival distribution.'); return;
+    }
+    if (arrivalSchedule.length && !arrivalSchedule.some(point => point.value > 0)) {
+      showError('Arrival schedule must include at least one period with a positive rate.'); return;
+    }
+    if (staffingSchedule.length && !staffingSchedule.some(point => point.value > 0)) {
+      showError('Staffing schedule must include at least one period with an active server.'); return;
+    }
+    if (staffingSchedule.length && staffingSchedule[staffingSchedule.length - 1].value === 0) {
+      showError('The final staffing period must keep at least one server active so remaining customers can finish.'); return;
+    }
+    const simulationOptions = {
+      arrivalSchedule,
+      staffingSchedule,
+      downtime,
+      maxWaitBeforeAbandon: values.maxWaitBeforeAbandon
+    };
 
     if (values.priority1Share + values.priority2Share + values.priority3Share !== 100) {
       showError('Priority shares for P1, P2, and P3 must add up to 100%.');
@@ -270,6 +301,12 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
       capacity: isFinite ? capacity : 'Unlimited',
       serverCostPerHour: serverCostPH,
       waitCostPerHour: waitCostPH,
+      slaTargetHours: Number(document.getElementById('slaTarget').value),
+      arrivalScheduleText: document.getElementById('arrivalSchedule').value,
+      staffingScheduleText: document.getElementById('staffingSchedule').value,
+      downtimeText: document.getElementById('serverDowntime').value,
+      maxWaitBeforeAbandon: values.maxWaitBeforeAbandon,
+      simulationOptions,
       baseSeed: seed,
       effectiveSeeds: []
     };
@@ -299,13 +336,15 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
           `Effective seeds: ${effectiveSeeds.map((runSeed, index) => `R${index + 1}=${runSeed}`).join(', ')}`;
         const replications = effectiveSeeds.map((runSeed) => generateSimulationData(
           customerCount, lambda, mu, arrivalDist, serviceDist, serverCount, capacity,
-          priorityModel, runSeed, priorityShares, warmupTime, priorityServiceRates
+          priorityModel, runSeed, priorityShares, warmupTime, priorityServiceRates, simulationOptions
         ));
-        const replicationSummary = summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime);
+        const replicationSummary = summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime, simulationOptions);
+        replicationSummary.slaTarget = Number(document.getElementById('slaTarget').value);
         lastSimulationBundle = { settings: lastSimulationSettings, replications, summary: replicationSummary };
         lastSimulationSummary = replicationSummary;
         updateUI(replications[0], lambda, mu, arrivalDist, serviceDist, serverCount, capacity,
           serverCostPH, waitCostPH, customerCount, replicationSummary);
+        saveRunHistory(lastSimulationSettings);
         simulateBtn.disabled = false;
         simulateBtn.innerText = "SIMULATE";
         showSuccess(`Simulation completed: ${replicationCount} replication${replicationCount === 1 ? '' : 's'}.`);
@@ -334,17 +373,28 @@ function createSeedList(baseSeed, count) {
   return Array.from({ length: count }, (_, index) => (firstSeed + index) >>> 0);
 }
 
-function summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime = 0) {
+function summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime = 0, options = {}) {
   const metrics = replications.map((run) => {
     const customers = run.customers;
     const totalWait = customers.reduce((sum, customer) => sum + customer.waitTime, 0);
     const totalTime = run.simulationEndTime ?? run.serverOccupancy.reduce((max, intervals) =>
       Math.max(max, ...intervals.map(interval => interval.end)), 0);
     const measuredDuration = Math.max(0, totalTime - warmupTime);
+    const boundaries = [warmupTime, totalTime, ...(options.staffingSchedule || []).map(point => point.time), ...(options.downtime || []).flatMap(item => [item.start, item.end])]
+      .filter(time => time >= warmupTime && time <= totalTime).sort((a, b) => a - b);
+    const uniqueBoundaries = boundaries.filter((time, index) => index === 0 || time !== boundaries[index - 1]);
+    let availableServerHours = 0;
+    for (let index = 0; index < uniqueBoundaries.length - 1; index++) {
+      const start = uniqueBoundaries[index], end = uniqueBoundaries[index + 1], midpoint = (start + end) / 2;
+      const staffed = valueAtSchedule(options.staffingSchedule || [], midpoint, serverCount);
+      const down = (options.downtime || []).filter(item => item.server < staffed && midpoint >= item.start && midpoint < item.end).length;
+      availableServerHours += Math.max(0, staffed - down) * (end - start);
+    }
+    if (!options.staffingSchedule?.length && !options.downtime?.length) availableServerHours = serverCount * measuredDuration;
     const busyTime = run.serverOccupancy.reduce((total, intervals) => total + intervals.reduce((sum, interval) =>
-      sum + (interval.type === 'idle' ? 0 : Math.max(0, interval.end - Math.max(interval.start, warmupTime))), 0), 0);
-    const totalServerCost = serverCount * serverCostPH * measuredDuration;
-    const totalWaitCost = totalWait * waitCostPH;
+      sum + (interval.type === 'service' || interval.type === 'preempted' ? Math.max(0, interval.end - Math.max(interval.start, warmupTime)) : 0), 0), 0);
+    const totalServerCost = availableServerHours * serverCostPH;
+    const totalWaitCost = (totalWait + (run.abandonedWaitTime || 0)) * waitCostPH;
     return {
       avgWait: customers.length ? totalWait / customers.length : 0,
       avgService: customers.length ? customers.reduce((sum, customer) => sum + customer.serviceTime, 0) / customers.length : 0,
@@ -353,8 +403,9 @@ function summarizeReplications(replications, serverCount, serverCostPH, waitCost
       serverCost: totalServerCost,
       waitCost: totalWaitCost,
       totalCost: totalServerCost + totalWaitCost,
-      utilizationPct: measuredDuration ? (busyTime / (serverCount * measuredDuration)) * 100 : 0,
-      dropped: run.dropped
+      utilizationPct: availableServerHours ? (busyTime / availableServerHours) * 100 : 0,
+      dropped: run.dropped,
+      abandoned: run.abandoned || 0
     };
   });
   const summary = { count: metrics.length, runs: metrics, means: {}, standardDeviations: {} };
@@ -367,7 +418,44 @@ function summarizeReplications(replications, serverCount, serverCostPH, waitCost
     summary.means[key] = mean;
     summary.standardDeviations[key] = Math.sqrt(variance);
   });
+  const allCustomers = replications.flatMap(run => run.customers);
+  const percentile = (values, p) => {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const index = (sorted.length - 1) * p;
+    const lower = Math.floor(index), fraction = index - lower;
+    return sorted[lower] + (sorted[Math.min(lower + 1, sorted.length - 1)] - sorted[lower]) * fraction;
+  };
+  summary.percentiles = {};
+  ['waitTime', 'turnaroundTime'].forEach(key => {
+    summary.percentiles[key] = { p50: percentile(allCustomers.map(c => c[key]), .5), p90: percentile(allCustomers.map(c => c[key]), .9), p95: percentile(allCustomers.map(c => c[key]), .95) };
+  });
+  summary.priority = [1, 2, 3].map(priority => {
+    const customers = allCustomers.filter(c => c.priority === priority);
+    const mean = key => customers.length ? customers.reduce((sum, c) => sum + c[key], 0) / customers.length : 0;
+    const dropped = replications.reduce((sum, run) => sum + (run.droppedByPriority?.[priority] || 0), 0) / replications.length;
+    const abandoned = replications.reduce((sum, run) => sum + (run.abandonedByPriority?.[priority] || 0), 0) / replications.length;
+    return { priority, served: customers.length / replications.length, dropped, abandoned, avgWait: mean('waitTime'), avgTurnaround: mean('turnaroundTime') };
+  });
+  summary.served = allCustomers.length;
   return summary;
+}
+
+function saveRunHistory(settings) {
+  try {
+    const history = JSON.parse(localStorage.getItem('simulationHubRunHistory') || '[]');
+    history.unshift({ label: `${new Date().toLocaleString()} · ${settings.model} · ${settings.servers} server(s) · seed ${settings.baseSeed}`, settings });
+    localStorage.setItem('simulationHubRunHistory', JSON.stringify(history.slice(0, 10)));
+    renderRunHistory();
+  } catch (error) { /* Storage may be unavailable in private or restricted browsing. */ }
+}
+
+function renderRunHistory() {
+  const select = document.getElementById('runHistorySelect');
+  if (!select) return;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem('simulationHubRunHistory') || '[]'); } catch (error) { history = []; }
+  select.innerHTML = history.length ? history.map((item, index) => `<option value="${index}">${escapeHtml(item.label)}</option>`).join('') : '<option value="">No saved runs yet</option>';
 }
 
 function createSeededRandom(seed) {
@@ -408,10 +496,72 @@ function getRandomFromDist(type, rate, random = Math.random) {
   }
 }
 
-function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel, seed = null, priorityShares = { 1: 34, 2: 33, 3: 33 }, warmupTime = 0, priorityServiceRates = { 1: mu, 2: mu, 3: mu }) {
+function parsePiecewiseSchedule(text, label, maxValue = Infinity, allowZero = false) {
+  if (!String(text || '').trim()) return [];
+  const points = String(text).split(',').map(part => {
+    const match = part.trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*:\s*([0-9]+(?:\.[0-9]+)?)$/);
+    if (!match) throw new Error(`${label} format must be hour:value, for example 0:2, 8:4.`);
+    const time = Number(match[1]), value = Number(match[2]);
+    if (value > maxValue || (allowZero ? value < 0 : value <= 0)) throw new Error(`${label} values are outside the allowed range.`);
+    if (label === 'Staffing schedule' && !Number.isInteger(value)) throw new Error('Staffing schedule server counts must be whole numbers.');
+    return { time, value };
+  }).sort((a, b) => a.time - b.time);
+  if (points[0].time !== 0 || points.some((point, i) => i && point.time === points[i - 1].time)) throw new Error(`${label} must start at hour 0 and use unique hours.`);
+  return points;
+}
+
+function parseDowntimeSchedule(text, servers) {
+  if (!String(text || '').trim()) return [];
+  const intervals = String(text).split(';').map(part => {
+    const match = part.trim().match(/^(\d+)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*-\s*([0-9]+(?:\.[0-9]+)?)$/);
+    if (!match) throw new Error('Downtime format must be server:start-end, for example 1:2-3; 2:5-6.');
+    const server = Number(match[1]) - 1, start = Number(match[2]), end = Number(match[3]);
+    if (server < 0 || server >= servers || start >= end) throw new Error(`Downtime requires a server from 1 to ${servers} and an end time after its start.`);
+    return { server, start, end };
+  });
+  for (let server = 0; server < servers; server++) {
+    const ordered = intervals.filter(item => item.server === server).sort((a, b) => a.start - b.start);
+    if (ordered.some((item, index) => index > 0 && item.start < ordered[index - 1].end)) throw new Error(`Downtime intervals for server ${server + 1} cannot overlap.`);
+  }
+  return intervals;
+}
+
+function valueAtSchedule(schedule, time, fallback) {
+  let value = fallback;
+  for (const point of schedule) { if (point.time > time + 1e-10) break; value = point.value; }
+  return value;
+}
+
+function scheduledExponentialArrival(now, random, schedule) {
+  let hazard = -Math.log(1 - random());
+  let time = now;
+  for (let guard = 0; guard < schedule.length + 2; guard++) {
+    const rate = valueAtSchedule(schedule, time, 0);
+    const next = schedule.find(point => point.time > time + 1e-10)?.time ?? Infinity;
+    if (rate > 0 && hazard <= (next - time) * rate) return time + hazard / rate;
+    if (!Number.isFinite(next)) return Infinity;
+    hazard -= Math.max(0, next - time) * rate;
+    time = next;
+  }
+  return Infinity;
+}
+
+function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel, seed = null, priorityShares = { 1: 34, 2: 33, 3: 33 }, warmupTime = 0, priorityServiceRates = { 1: mu, 2: mu, 3: mu }, options = {}) {
   const random = seed === null ? Math.random : createSeededRandom(seed);
+  const arrivalSchedule = options.arrivalSchedule || [];
+  const staffingSchedule = options.staffingSchedule || [];
+  const downtime = options.downtime || [];
+  const maxWaitBeforeAbandon = Number(options.maxWaitBeforeAbandon) || 0;
+  const staffAt = time => valueAtSchedule(staffingSchedule, time, servers);
+  const availableAt = (server, time) => server < staffAt(time) && !downtime.some(item => item.server === server && time >= item.start - 1e-10 && time < item.end - 1e-10);
+  const nextScheduleBoundary = time => [...staffingSchedule.map(point => point.time), ...downtime.flatMap(item => [item.start, item.end])]
+    .filter(boundary => boundary > time + 1e-10).sort((a, b) => a - b)[0] ?? Infinity;
   let data = [];
   let dropped = 0;
+  const droppedByPriority = { 1: 0, 2: 0, 3: 0 };
+  let abandoned = 0;
+  let abandonedWaitTime = 0;
+  const abandonedByPriority = { 1: 0, 2: 0, 3: 0 };
   let currentSimTime = 0;
   let queueTimeline = [];
 
@@ -426,8 +576,9 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
   const warmupArrivalAllowance = Math.ceil(lambda * warmupTime * 1.5) + 100;
   const maxArrivals = Math.min(5000, n + warmupArrivalAllowance);
   while (measuredArrivals < n && arrivals.length < maxArrivals) {
-    const interArrival = getRandomFromDist(arrivalDist, lambda, random);
-    tempTime += interArrival;
+    if (arrivalSchedule.length && arrivalDist === 'EXPO') tempTime = scheduledExponentialArrival(tempTime, random, arrivalSchedule);
+    else tempTime += getRandomFromDist(arrivalDist, lambda, random) / Math.max(0.0001, valueAtSchedule(arrivalSchedule, tempTime, lambda) / lambda);
+    if (!Number.isFinite(tempTime)) break;
     const draw = random() * 100;
     const priority = draw < priorityShares[1] ? 1 : draw < priorityShares[1] + priorityShares[2] ? 2 : 3;
     if (tempTime >= warmupTime) measuredArrivals++;
@@ -440,6 +591,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
       responseTime: -1,
       startTime: -1
     });
+    arrivals[arrivals.length - 1].abandonAt = maxWaitBeforeAbandon > 0 ? tempTime + maxWaitBeforeAbandon : Infinity;
   }
   if (measuredArrivals < n) {
     throw new Error('Warm-up could not reach the requested measured customer count within the 5,000-arrival safety limit. Reduce warm-up time or arrival rate.');
@@ -476,7 +628,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
           let lowestPriorityOnServer = highestWaitingPriority;
 
           for (let s = 0; s < servers; s++) {
-            if (serversStatus[s] && serversStatus[s].cust.priority > lowestPriorityOnServer) {
+            if (serversStatus[s] && availableAt(s, currentSimTime) && serversStatus[s].cust.priority > lowestPriorityOnServer) {
               lowestPriorityOnServer = serversStatus[s].cust.priority;
               preemptableIdx = s;
             }
@@ -500,14 +652,14 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
           }
         }
       } else {
-        if (incoming.arrivalTime >= warmupTime) dropped++;
+        if (incoming.arrivalTime >= warmupTime) { dropped++; droppedByPriority[incoming.priority]++; }
         completedCount++;
       }
     }
 
     // Resource Assignment
     for (let s = 0; s < servers; s++) {
-      if (serversStatus[s] === null && waitingBuffer.length > 0) {
+      if (serversStatus[s] === null && availableAt(s, currentSimTime) && waitingBuffer.length > 0) {
         let cust = waitingBuffer.shift();
         if (cust.responseTime === -1) {
           cust.responseTime = Math.max(0, currentSimTime - cust.arrivalTime);
@@ -516,27 +668,32 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
 
         serversStatus[s] = {
           cust: cust,
-          lastStart: currentSimTime
+          lastStart: currentSimTime,
+          paused: false
         };
       }
     }
+
+    const previousTime = currentSimTime;
 
     queueTimeline.push({ time: currentSimTime, length: waitingBuffer.length });
 
     // Determine next simulation hop
     let nextArrival = eventQueue.length > 0 ? eventQueue[0].arrivalTime : Infinity;
     let nextCompletion = Infinity;
-    serversStatus.forEach(s => {
-      if (s) nextCompletion = Math.min(nextCompletion, currentSimTime + s.cust.remainingServiceTime);
+    serversStatus.forEach((server, index) => {
+      if (server && availableAt(index, currentSimTime)) nextCompletion = Math.min(nextCompletion, currentSimTime + server.cust.remainingServiceTime);
     });
 
-    let nextTime = Math.min(nextArrival, nextCompletion);
+    const nextAbandonment = waitingBuffer.reduce((next, customer) => Math.min(next, customer.abandonAt), Infinity);
+    const nextBoundary = nextScheduleBoundary(currentSimTime);
+    let nextTime = Math.min(nextArrival, nextCompletion, nextAbandonment, nextBoundary);
     if (nextTime === Infinity) break;
 
     // Advance state to nextTime
     let timeDiff = nextTime - currentSimTime;
-    serversStatus.forEach(s => {
-      if (s) s.cust.remainingServiceTime -= timeDiff;
+    serversStatus.forEach((server, index) => {
+      if (server && availableAt(index, currentSimTime)) server.cust.remainingServiceTime -= timeDiff;
     });
 
     if (nextTime === nextCompletion) {
@@ -564,10 +721,40 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
     } else {
       currentSimTime = nextTime;
     }
+    if (currentSimTime === nextAbandonment) {
+      const staying = [];
+      waitingBuffer.forEach(customer => {
+        if (customer.abandonAt <= currentSimTime + 1e-10) {
+          completedCount++;
+          if (customer.arrivalTime >= warmupTime) { abandoned++; abandonedByPriority[customer.priority]++; abandonedWaitTime += currentSimTime - customer.arrivalTime; }
+        } else staying.push(customer);
+      });
+      waitingBuffer = staying;
+    }
+    if (currentSimTime === nextBoundary) {
+      serversStatus.forEach((server, index) => {
+        if (!server) return;
+        const wasAvailable = availableAt(index, previousTime);
+        const isAvailable = availableAt(index, currentSimTime);
+        if (wasAvailable && !isAvailable) {
+          if (currentSimTime > server.lastStart) serverOccupancy[index].push({ type: 'service', start: server.lastStart, end: currentSimTime, label: `Cust ${server.cust.id} · P${server.cust.priority} · paused` });
+          server.paused = true;
+        } else if (!wasAvailable && isAvailable) {
+          server.lastStart = currentSimTime;
+          server.paused = false;
+        }
+      });
+    }
   }
 
+  downtime.forEach(item => {
+    if (item.start < currentSimTime) serverOccupancy[item.server].push({
+      type: 'downtime', start: item.start, end: Math.min(item.end, currentSimTime), label: 'Server downtime / maintenance'
+    });
+  });
+  serverOccupancy.forEach(intervals => intervals.sort((a, b) => a.start - b.start || a.end - b.end));
   data.sort((a, b) => a.id - b.id);
-  return { customers: data, serverOccupancy, dropped, queueTimeline, simulationEndTime: currentSimTime };
+  return { customers: data, serverOccupancy, dropped, droppedByPriority, abandoned, abandonedByPriority, abandonedWaitTime, queueTimeline, simulationEndTime: currentSimTime };
 }
 
 function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity, serverCostPH, waitCostPH, originalCustomerCount, replicationSummary = null) {
@@ -606,7 +793,17 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   if (replicationSummary) {
     const sd = replicationSummary.standardDeviations;
     document.getElementById('replicationSummary').textContent =
-      `${replicationSummary.count} independent replication(s). Mean ± sample SD: wait ${metrics.avgWait.toFixed(2)} ± ${sd.avgWait.toFixed(2)} h; dropped ${metrics.dropped.toFixed(2)} ± ${sd.dropped.toFixed(2)}; utilization ${metrics.utilizationPct.toFixed(2)} ± ${sd.utilizationPct.toFixed(2)}%. Customer metrics, utilization, and costs exclude the warm-up period.`;
+      `${replicationSummary.count} independent replication(s). Mean ± sample SD: wait ${metrics.avgWait.toFixed(2)} ± ${sd.avgWait.toFixed(2)} h; dropped ${metrics.dropped.toFixed(2)} ± ${sd.dropped.toFixed(2)}; abandoned ${Number(metrics.abandoned || 0).toFixed(2)} ± ${Number(sd.abandoned || 0).toFixed(2)}; utilization ${metrics.utilizationPct.toFixed(2)} ± ${sd.utilizationPct.toFixed(2)}%. Served-customer wait averages exclude abandoned customers; their observed waiting is included in waiting cost.`;
+    const ci = key => 1.96 * sd[key] / Math.sqrt(replicationSummary.count);
+    document.getElementById('confidenceSummary').textContent = `Approx. 95% confidence intervals (mean ± 1.96 × SD/√n): wait ${Math.max(0, metrics.avgWait - ci('avgWait')).toFixed(2)}–${(metrics.avgWait + ci('avgWait')).toFixed(2)} h; utilization ${Math.max(0, metrics.utilizationPct - ci('utilizationPct')).toFixed(2)}–${Math.min(100, metrics.utilizationPct + ci('utilizationPct')).toFixed(2)}%; total cost $${Math.max(0, metrics.totalCost - ci('totalCost')).toFixed(2)}–$${(metrics.totalCost + ci('totalCost')).toFixed(2)}. Approximation assumes replication means are reasonably normal.`;
+    const p = replicationSummary.percentiles || { waitTime: { p50: 0, p90: 0, p95: 0 }, turnaroundTime: { p50: 0, p90: 0, p95: 0 } };
+    const target = Number(document.getElementById('slaTarget').value);
+    const slaCustomers = lastSimulationBundle?.replications?.flatMap(run => run.customers) || customers;
+    const met = slaCustomers.length ? slaCustomers.filter(c => c.waitTime <= target).length / slaCustomers.length * 100 : 0;
+    document.getElementById('slaSummary').textContent = `Customer-level percentiles across all replications: wait P50/P90/P95 ${p.waitTime.p50.toFixed(2)} / ${p.waitTime.p90.toFixed(2)} / ${p.waitTime.p95.toFixed(2)} h; turnaround P50/P90/P95 ${p.turnaroundTime.p50.toFixed(2)} / ${p.turnaroundTime.p90.toFixed(2)} / ${p.turnaroundTime.p95.toFixed(2)} h. SLA attainment across all replications (wait ≤ ${target} h): ${met.toFixed(1)}%.`;
+    const prioritySummary = replicationSummary.priority || [1, 2, 3].map(priority => ({ priority, served: 0, dropped: 0, avgWait: 0, avgTurnaround: 0 }));
+    document.getElementById('priorityResultsBody').innerHTML = ['Served / run', 'Dropped / run', 'Abandoned / run', 'Avg wait (h)', 'Avg turnaround (h)'].map((label, row) => `<tr><th>${label}</th>${prioritySummary.map(item => `<td>${row === 0 ? item.served.toFixed(1) : row === 1 ? item.dropped.toFixed(1) : row === 2 ? (item.abandoned || 0).toFixed(1) : row === 3 ? item.avgWait.toFixed(2) : item.avgTurnaround.toFixed(2)}</td>`).join('')}</tr>`).join('');
+    document.getElementById('extendedResults').style.display = 'block';
   }
 
   // 2. Theoretical Results
@@ -630,7 +827,9 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   const normalNote = arrivalDist === 'NORM' || serviceDist === 'NORM'
     ? ' Normal samples are truncated at zero; the theoretical CV uses the configured 0.2 × mean spread, with a negligible truncation adjustment.'
     : '';
-  document.getElementById('theoryAssumptions').textContent = `${approximationText}${normalNote} Priority discipline is not included in these formulas.`;
+  const scheduleNote = lastSimulationSettings?.simulationOptions && (lastSimulationSettings.simulationOptions.arrivalSchedule?.length || lastSimulationSettings.simulationOptions.staffingSchedule?.length || lastSimulationSettings.simulationOptions.downtime?.length || lastSimulationSettings.simulationOptions.maxWaitBeforeAbandon)
+    ? ' Time schedules, downtime, and abandonment affect the simulation but are not represented in these steady-state estimates.' : '';
+  document.getElementById('theoryAssumptions').textContent = `${approximationText}${normalNote} Priority discipline is not included in these formulas.${scheduleNote}`;
 
   const formatTheory = (val) => (isNaN(val) || !isFinite(val)) ? "0.00" : val.toFixed(2);
 
@@ -644,6 +843,7 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   const simulatedDropped = replicationSummary ? metrics.dropped.toFixed(1) : data.dropped;
   const theoreticalDropped = (isNaN(theory.pk) || !isFinite(theory.pk)) ? "0.0" : (theory.pk * originalCustomerCount).toFixed(1);
   document.getElementById('droppedCount').innerHTML = `${simulatedDropped} <span style="font-size: 0.8rem; opacity: 0.7;">(Theory: ${theoreticalDropped})</span>`;
+  document.getElementById('abandonedCount').textContent = replicationSummary ? Number(metrics.abandoned || 0).toFixed(1) : (data.abandoned || 0);
 
   // 3. Table Update
   const tbody = document.querySelector('#simulationTable tbody');
@@ -876,11 +1076,11 @@ function renderGanttChart(occupancy) {
       const priority = item.label.match(/P(\d+)/)?.[1] || '3';
       div.className = `gantt-item ${item.type} priority-${priority}${item.label.includes('interrupted') ? ' preempted' : ''}`;
       div.style.flex = `0 0 ${width}%`;
-      div.textContent = width >= 8 ? `C${item.label.match(/Cust (\d+)/)?.[1] || ''} · P${item.label.match(/P(\d+)/)?.[1] || ''}` : '';
+      div.textContent = width >= 8 ? (item.type === 'downtime' ? 'Maintenance' : `C${item.label.match(/Cust (\d+)/)?.[1] || ''} · P${item.label.match(/P(\d+)/)?.[1] || ''}`) : '';
       div.tabIndex = 0;
       div.setAttribute('role', 'img');
       const fullDuration = item.end - item.start;
-      const detail = `Server ${idx + 1} | ${item.label} | ${item.start.toFixed(2)} to ${item.end.toFixed(2)} | Service duration ${fullDuration.toFixed(2)} hours`;
+      const detail = `Server ${idx + 1} | ${item.label} | ${item.start.toFixed(2)} to ${item.end.toFixed(2)} | ${item.type === 'downtime' ? 'Downtime' : 'Interval'} duration ${fullDuration.toFixed(2)} hours`;
       div.setAttribute('aria-label', detail);
       div.title = detail;
       serverRow.appendChild(div);
@@ -1239,6 +1439,10 @@ document.querySelector('.btn-download').addEventListener('click', () => {
     Object.keys(lastSimulationSummary.means).forEach((key) => {
       csv.push([key, lastSimulationSummary.means[key], lastSimulationSummary.standardDeviations[key]]);
     });
+    csv.push([], ['Customer Percentiles', 'Wait (hours)', 'Turnaround (hours)']);
+    ['p50', 'p90', 'p95'].forEach(key => csv.push([key.toUpperCase(), lastSimulationSummary.percentiles?.waitTime?.[key] ?? '', lastSimulationSummary.percentiles?.turnaroundTime?.[key] ?? '']));
+    csv.push([], ['Priority', 'Served per run', 'Dropped per run', 'Avg wait (hours)', 'Avg turnaround (hours)']);
+    (lastSimulationSummary.priority || []).forEach(item => csv.push([`P${item.priority}`, item.served, item.dropped ?? 0, item.avgWait, item.avgTurnaround]));
   }
   csv.push([], ['Customer Results']);
   for (let i = 0; i < table.rows.length; i++) {
@@ -1313,11 +1517,76 @@ function applySavedSettings(settings) {
   });
   setValue('replicationCount', settings.replications);
   setValue('warmupTime', settings.warmupTimeHours);
+  setValue('slaTarget', settings.slaTargetHours);
+  setValue('arrivalSchedule', settings.arrivalScheduleText || '');
+  setValue('staffingSchedule', settings.staffingScheduleText || '');
+  setValue('serverDowntime', settings.downtimeText || '');
+  setValue('maxWaitBeforeAbandon', settings.maxWaitBeforeAbandon || 0);
   setValue('capacity', settings.capacity === 'Unlimited' ? 999 : settings.capacity);
   setValue('serverCost', settings.serverCostPerHour);
   setValue('waitCost', settings.waitCostPerHour);
   setValue('randomSeed', settings.baseSeed);
 }
+
+document.getElementById('compareServersBtn').addEventListener('click', () => {
+  if (!lastSimulationSettings) { showError('Run a simulation first to compare server counts.'); return; }
+  const min = Number(document.getElementById('sweepMinServers').value);
+  const max = Number(document.getElementById('sweepMaxServers').value);
+  const maxWait = Number(document.getElementById('sweepMaxWait').value);
+  const selectedPriority = document.getElementById('sweepPriorityMode').value;
+  const priorityModes = selectedPriority === 'all' ? ['FIFO', 'NP', 'PR'] : [selectedPriority === 'current' ? lastSimulationSettings.priority : selectedPriority];
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > 100 || min > max || !Number.isFinite(maxWait) || maxWait < 0) {
+    showError('Enter a valid server range from 1 to 100 and a non-negative wait target.'); return;
+  }
+  if ((max - min + 1) * priorityModes.length * lastSimulationSettings.replications * lastSimulationSettings.customers > 40000) {
+    showError('This comparison is too large. Reduce the server range or replication count.'); return;
+  }
+  const body = document.getElementById('comparisonBody');
+  const rows = [];
+  for (const priority of priorityModes) for (let servers = min; servers <= max; servers++) {
+    const cfg = lastSimulationSettings;
+    const rho = cfg.arrivalRate * Object.keys(cfg.priorityShares).reduce((sum, klass) => sum + cfg.priorityShares[klass] / 100 / cfg.priorityServiceRates[klass], 0) / servers;
+    if (cfg.capacity === 'Unlimited' && rho >= 1) { rows.push({ servers, priority, unstable: true }); continue; }
+    const capacity = cfg.capacity === 'Unlimited' ? 999 : cfg.capacity;
+    const rawOptions = cfg.simulationOptions || {};
+    const scenarioOptions = {
+      ...rawOptions,
+      staffingSchedule: (rawOptions.staffingSchedule || []).map(point => ({ ...point, value: Math.min(servers, point.value) })),
+      downtime: (rawOptions.downtime || []).filter(item => item.server < servers)
+    };
+    const reps = cfg.effectiveSeeds.map(seed => generateSimulationData(cfg.customers, cfg.arrivalRate, cfg.serviceRate,
+      cfg.arrivalDistribution, cfg.serviceDistribution, servers, capacity, priority, seed,
+      cfg.priorityShares, cfg.warmupTimeHours, cfg.priorityServiceRates, scenarioOptions));
+    const summary = summarizeReplications(reps, servers, cfg.serverCostPerHour, cfg.waitCostPerHour, cfg.warmupTimeHours, scenarioOptions);
+    const meets = summary.means.avgWait <= maxWait;
+    rows.push({ servers, priority, wait: summary.means.avgWait, utilization: summary.means.utilizationPct, cost: summary.means.totalCost, meets });
+  }
+  body.innerHTML = rows.map(row => row.unstable
+    ? `<tr><td>${row.priority}</td><td>${row.servers}</td><td colspan="4">Unstable (ρ ≥ 1)</td></tr>`
+    : `<tr><td>${row.priority}</td><td>${row.servers}</td><td>${row.wait.toFixed(3)}</td><td>${row.utilization.toFixed(1)}%</td><td>$${row.cost.toFixed(2)}</td><td>${row.meets ? 'Meets' : 'Misses'}</td></tr>`).join('');
+  const eligible = rows.filter(row => !row.unstable && row.meets).sort((a, b) => a.cost - b.cost);
+  document.getElementById('comparisonRecommendation').textContent = eligible.length
+    ? `Lowest estimated total cost meeting average wait ≤ ${maxWait} h: ${eligible[0].priority}, ${eligible[0].servers} server(s), $${eligible[0].cost.toFixed(2)} per simulated run.`
+    : `No tested server count met the average wait target of ${maxWait} h.`;
+});
+
+document.getElementById('copySummaryBtn').addEventListener('click', async () => {
+  const text = [document.getElementById('replicationSummary').textContent, document.getElementById('confidenceSummary').textContent,
+    document.getElementById('slaSummary').textContent, ...[...document.querySelectorAll('#priorityResultsBody tr')].map(row => row.innerText)].join('\n');
+  try { await navigator.clipboard.writeText(text); showSuccess('Results summary copied.'); }
+  catch (error) { showError('Clipboard access is unavailable in this browser.'); }
+});
+
+document.getElementById('loadHistoryBtn').addEventListener('click', () => {
+  try {
+    const history = JSON.parse(localStorage.getItem('simulationHubRunHistory') || '[]');
+    const item = history[Number(document.getElementById('runHistorySelect').value)];
+    if (!item) { showError('Select a saved run setup first.'); return; }
+    applySavedSettings(item.settings);
+    showSuccess('Saved run setup loaded. Press Simulate to rerun it.');
+  } catch (error) { showError('Could not read local run history.'); }
+});
+renderRunHistory();
 
 document.getElementById('pdfReportBtn').addEventListener('click', () => {
   if (!lastSimulationBundle) {
@@ -1391,12 +1660,17 @@ function resetSimulation() {
   document.getElementById('effectiveSeedDisplay').textContent = '';
   document.getElementById('replicationCount').value = 1;
   document.getElementById('warmupTime').value = 0;
+  document.getElementById('slaTarget').value = 0.25;
   document.getElementById('priority1Share').value = 34;
   document.getElementById('priority2Share').value = 33;
   document.getElementById('priority3Share').value = 33;
   document.getElementById('priority1Mu').value = '';
   document.getElementById('priority2Mu').value = '';
   document.getElementById('priority3Mu').value = '';
+  document.getElementById('arrivalSchedule').value = '';
+  document.getElementById('staffingSchedule').value = '';
+  document.getElementById('serverDowntime').value = '';
+  document.getElementById('maxWaitBeforeAbandon').value = 0;
 
   onModelChange(); // Refresh label states
 
@@ -1405,6 +1679,7 @@ function resetSimulation() {
   document.getElementById('tableSection').style.display = 'none';
   document.getElementById('chartsSection').style.display = 'none';
   document.getElementById('steadyStateSection').style.display = 'none';
+  document.getElementById('extendedResults').style.display = 'none';
 
   // 3. Clear transient results
   document.querySelector('#simulationTable tbody').innerHTML = '';

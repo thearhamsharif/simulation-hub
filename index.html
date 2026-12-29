@@ -92,6 +92,11 @@
     -->
 
     <main class="container" id="main-content">
+      <details class="card first-run-guide" id="firstRunGuide">
+        <summary class="section-title">Quick start guide</summary>
+        <p>Choose a queue model, set arrival and service rates per hour, then press <strong>SIMULATE</strong>. Start with a preset if you want sample values.</p>
+        <ol><li>Keep arrival rate below total service capacity for an unlimited queue.</li><li>Use replications for a steadier estimate and set warm-up when studying steady state.</li><li>Check the confidence interval, wait percentiles and SLA share; compare server counts to explore staffing cost.</li></ol>
+      </details>
       <!-- Input Section -->
       <section class="card input-section">
         <h2 class="section-title">Input Parameters</h2>
@@ -181,6 +186,11 @@
               <input type="number" id="warmupTime" value="0" min="0" max="10000" step="0.1" aria-describedby="warmupHelp">
               <span id="warmupHelp" class="help-text">Earlier arrivals initialize the system; their metrics and costs are excluded.</span>
             </div>
+            <div class="input-group">
+              <label for="slaTarget">SLA wait target (hours)</label>
+              <input type="number" id="slaTarget" value="0.25" min="0" max="10000" step="0.05">
+              <span class="help-text">Reports the share of served customers waiting no longer than this.</span>
+            </div>
             <div id="capacityGroup" class="input-group">
               <label for="capacity">System Capacity (K)</label>
               <input type="number" id="capacity" value="999" min="1" max="10000" step="1" aria-label="Maximum system capacity (maximum 10000)">
@@ -196,7 +206,17 @@
             </div>
           </div>
 
-          <details class="nested-settings">
+          <details class="nested-settings model-schedules">
+            <summary>Time schedules, abandonment & maintenance <span>Optional; time is hours</span></summary>
+            <div class="input-grid">
+              <div class="input-group"><label for="arrivalSchedule">Arrival rates (hour:arrivals/hour)</label><input id="arrivalSchedule" type="text" placeholder="0:2, 8:4, 16:2"><span class="help-text">Piecewise exponential arrivals; blank uses λ. Example: 0:2, 8:4, 16:2.</span></div>
+              <div class="input-group"><label for="staffingSchedule">Staffing (hour:active servers)</label><input id="staffingSchedule" type="text" placeholder="0:2, 8:4, 16:2"><span class="help-text">The server count above is the maximum. Blank keeps all servers active.</span></div>
+              <div class="input-group"><label for="serverDowntime">Server downtime (server:start-end)</label><input id="serverDowntime" type="text" placeholder="1:2-3; 2:5-6"><span class="help-text">Server numbers start at 1. Format: 1:2-3; 2:5-6.</span></div>
+              <div class="input-group"><label for="maxWaitBeforeAbandon">Abandon after wait (hours)</label><input id="maxWaitBeforeAbandon" type="number" value="0" min="0" max="10000" step="0.1"><span class="help-text">0 disables abandonment. Abandoned customers leave the waiting queue.</span></div>
+            </div>
+          </details>
+
+          <details class="nested-settings" id="prioritySettings">
             <summary>Priority mix and class service rates <span>Optional; shares must total 100%</span></summary>
             <div class="input-grid">
               <div class="input-group">
@@ -275,10 +295,38 @@
           <h3>Dropped Customers</h3>
           <p id="droppedCount">0</p>
         </div>
+        <div class="metric-card dropped-customers" aria-live="polite">
+          <h3>Abandoned Customers</h3>
+          <p id="abandonedCount">0</p>
+        </div>
         <div class="metric-card cost-metric" aria-live="polite">
           <h3>Total Simulation Cost</h3>
           <p id="totalCostMetric">$0.00</p>
         </div>
+      </section>
+
+      <section id="extendedResults" class="card extended-results" style="display:none" aria-label="Additional simulation results">
+        <h2 class="section-title">Percentiles, SLA & Priority Results</h2>
+        <p id="confidenceSummary" class="help-text"></p>
+        <div class="table-responsive priority-results-table"><table><thead><tr><th>Measure</th><th>P1</th><th>P2</th><th>P3</th></tr></thead><tbody id="priorityResultsBody"></tbody></table></div>
+        <p id="slaSummary" class="help-text"></p>
+        <div class="button-area"><button id="copySummaryBtn" class="btn btn-secondary" type="button">COPY SUMMARY</button></div>
+        <details class="nested-settings"><summary>Server-count comparison & recommendation</summary>
+          <div class="input-grid">
+            <div class="input-group"><label for="sweepMinServers">Minimum servers</label><input type="number" id="sweepMinServers" value="1" min="1" max="100" step="1"></div>
+            <div class="input-group"><label for="sweepMaxServers">Maximum servers</label><input type="number" id="sweepMaxServers" value="5" min="1" max="100" step="1"></div>
+            <div class="input-group"><label for="sweepMaxWait">Maximum average wait (hours)</label><input type="number" id="sweepMaxWait" value="0.5" min="0" max="10000" step="0.05"></div>
+            <div class="input-group"><label for="sweepPriorityMode">Priority scenarios</label><select id="sweepPriorityMode"><option value="current">Current setting</option><option value="all">Compare FIFO, NP, PR</option><option value="FIFO">FIFO</option><option value="NP">Non-preemptive</option><option value="PR">Preemptive-resume</option></select></div>
+          </div>
+          <button id="compareServersBtn" class="btn btn-secondary comparison-action" type="button">COMPARE SERVER COUNTS</button>
+          <p id="comparisonRecommendation" class="help-text comparison-recommendation" aria-live="polite"></p>
+        <div class="table-responsive comparison-results-table"><table><thead><tr><th>Priority</th><th>Servers</th><th>Avg wait (h)</th><th>Utilization</th><th>Total cost</th><th>Target</th></tr></thead><tbody id="comparisonBody"></tbody></table></div>
+        </details>
+        <details class="nested-settings"><summary>Recent local runs</summary>
+          <div class="input-group"><label for="runHistorySelect">Saved run setup</label><select id="runHistorySelect"><option value="">No saved runs yet</option></select></div>
+          <div class="button-area"><button id="loadHistoryBtn" class="btn btn-secondary" type="button">LOAD SETUP</button></div>
+          <p class="help-text">Recent settings are stored in this browser only.</p>
+        </details>
       </section>
 
       <!-- Steady State Results (Optional based on Image 4) -->
@@ -361,7 +409,7 @@
             <div id="ganttChart" role="img" aria-label="Visual Gantt chart of server activity"></div>
             <div class="gantt-axis" id="ganttAxis" aria-hidden="true"></div>
           </div>
-          <p class="gantt-legend"><span class="gantt-legend-service priority-1"></span> P1 (highest) <span class="gantt-legend-service priority-2"></span> P2 <span class="gantt-legend-service priority-3"></span> P3 (lowest) <span class="gantt-legend-preempted"></span> Interrupted service <span class="gantt-legend-idle"></span> Idle</p>
+          <p class="gantt-legend"><span class="gantt-legend-service priority-1"></span> P1 (highest) <span class="gantt-legend-service priority-2"></span> P2 <span class="gantt-legend-service priority-3"></span> P3 (lowest) <span class="gantt-legend-preempted"></span> Interrupted service <span class="gantt-legend-idle"></span> Idle <span class="gantt-legend-downtime"></span> Downtime</p>
         </div>
 
         <div class="visuals-grid">
