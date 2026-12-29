@@ -118,7 +118,7 @@
           </div>
           <div class="input-group">
             <label for="serverCount">Server (c)</label>
-            <input type="number" id="serverCount" value="1" min="1" aria-label="Number of servers">
+            <input type="number" id="serverCount" value="1" min="1" max="100" step="1" aria-label="Number of servers (maximum 100)">
           </div>
           <div class="input-group">
             <label for="customerCount">No. of Customers (N)</label>
@@ -128,6 +128,25 @@
             <label for="randomSeed">Random Seed (optional)</label>
             <input type="number" id="randomSeed" min="0" max="4294967295" step="1" placeholder="Leave blank for random" aria-describedby="seedHelp">
             <span id="seedHelp" class="help-text">Use the same seed and settings to reproduce a simulation. Range: 0 to 4,294,967,295.</span>
+            <span id="effectiveSeedDisplay" class="help-text" aria-live="polite"></span>
+          </div>
+          <div class="input-group">
+            <label for="presetSelect">Input Preset</label>
+            <select id="presetSelect">
+              <option value="">Choose a preset…</option>
+              <option value="bank">Bank branch (example assumptions)</option>
+              <option value="callCenter">Call center (example assumptions)</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label for="replicationCount">Independent Replications</label>
+            <input type="number" id="replicationCount" value="1" min="1" max="20" step="1" aria-describedby="replicationHelp">
+            <span id="replicationHelp" class="help-text">1–20 runs. Metrics show the mean; the summary also reports standard deviation.</span>
+          </div>
+          <div class="input-group">
+            <label for="warmupTime">Warm-up Time (hours)</label>
+            <input type="number" id="warmupTime" value="0" min="0" max="10000" step="0.1" aria-describedby="warmupHelp">
+            <span id="warmupHelp" class="help-text">Arrivals before this time initialize the system and are excluded from reported metrics and costs.</span>
           </div>
           <div class="input-group">
             <label for="arrivalDist">Arrival Distribution</label>
@@ -150,20 +169,20 @@
           <div class="input-group">
             <label for="lambda">
               &lambda; (Arrival Rate)
-              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Avg. arrivals per unit time</span>
+              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Average arrivals per hour</span>
             </label>
-            <input type="number" id="lambda" value="2" step="0.1" aria-label="Arrival rate (lambda)">
+            <input type="number" id="lambda" value="2" min="0.0001" max="10000" step="0.1" aria-label="Arrival rate per hour (lambda)">
           </div>
           <div class="input-group">
             <label for="mu">
               &mu; (Service Rate)
-              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Avg. service capacity per unit time</span>
+              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Average services per hour</span>
             </label>
-            <input type="number" id="mu" value="3" step="0.1" aria-label="Service rate (mu)">
+            <input type="number" id="mu" value="3" min="0.0001" max="10000" step="0.1" aria-label="Service rate per hour (mu)">
           </div>
           <div id="capacityGroup" class="input-group">
             <label for="capacity">System Capacity (K)</label>
-            <input type="number" id="capacity" value="999" min="1" aria-label="Maximum system capacity">
+            <input type="number" id="capacity" value="999" min="1" max="10000" step="1" aria-label="Maximum system capacity (maximum 10000)">
           </div>
           <div class="input-group">
             <label for="priorityModel">Priority System</label>
@@ -172,19 +191,52 @@
               <option value="NP">Non-Preemptive Priority</option>
               <option value="PR">Preemptive Priority</option>
             </select>
+            <span class="help-text">P1 is highest. Preemptive priority pauses lower-priority service and resumes it later; non-preemptive priority waits for active service to finish.</span>
+          </div>
+          <div class="input-group">
+            <label for="priority1Share">P1 Arrivals (%)</label>
+            <input type="number" id="priority1Share" value="34" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 1">
+          </div>
+          <div class="input-group">
+            <label for="priority2Share">P2 Arrivals (%)</label>
+            <input type="number" id="priority2Share" value="33" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 2">
+          </div>
+          <div class="input-group">
+            <label for="priority3Share">P3 Arrivals (%)</label>
+            <input type="number" id="priority3Share" value="33" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 3">
+            <span class="help-text">These three percentages must total 100%.</span>
+          </div>
+          <div class="input-group">
+            <label for="priority1Mu">P1 Service Rate (μ, optional)</label>
+            <input type="number" id="priority1Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+          </div>
+          <div class="input-group">
+            <label for="priority2Mu">P2 Service Rate (μ, optional)</label>
+            <input type="number" id="priority2Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+          </div>
+          <div class="input-group">
+            <label for="priority3Mu">P3 Service Rate (μ, optional)</label>
+            <input type="number" id="priority3Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+            <span class="help-text">Blank uses the shared service rate. Priority-class rates are per hour.</span>
           </div>
           <div class="input-group">
             <label for="serverCost">Server Cost ($/hr)</label>
-            <input type="number" id="serverCost" value="50" min="0" aria-label="Operational cost per server per hour">
+            <input type="number" id="serverCost" value="50" min="0" max="1000000" step="0.01" aria-label="Operational cost per server per hour">
           </div>
           <div class="input-group">
             <label for="waitCost">Waiting Cost ($/hr)</label>
-            <input type="number" id="waitCost" value="20" min="0" aria-label="Customer waiting cost per hour">
+            <input type="number" id="waitCost" value="20" min="0" max="1000000" step="0.01" aria-label="Customer waiting cost per hour">
+            <span class="help-text">Simulation time is in hours. Costs are applied only to the post-warm-up observation window.</span>
           </div>
         </div>
         <div class="button-area">
           <button id="simulateBtn" class="btn btn-primary" aria-label="Run Simulation">SIMULATE</button>
           <button id="resetBtn" class="btn btn-secondary" aria-label="Reset All Inputs">RESET</button>
+        </div>
+        <div class="button-area file-actions">
+          <button id="saveJsonBtn" class="btn btn-secondary" type="button">SAVE JSON</button>
+          <button id="loadJsonBtn" class="btn btn-secondary file-button" type="button">LOAD JSON</button>
+          <input id="loadJsonInput" type="file" accept="application/json,.json" hidden>
         </div>
       </section>
 
@@ -220,6 +272,7 @@
       <section id="steadyStateSection" class="card" style="display: none;" aria-label="Theoretical Steady-State Analytics">
         <h2 class="section-title">Queuing Simulation Results (Theoretical)</h2>
         <p class="help-text" style="margin-bottom: 1.5rem;">These analytical estimates use standard model assumptions and do not account for the selected priority discipline. Compare them with the simulation results with that limitation in mind.</p>
+        <p id="theoryAssumptions" class="help-text"></p>
         <div class="metrics-grid">
           <div class="metric-card blue" aria-live="polite">
             <h3>Queue Utilization</h3>
@@ -242,11 +295,13 @@
             <p id="theoryWs">0.00</p>
           </div>
         </div>
+        <p id="replicationSummary" class="help-text" aria-live="polite"></p>
       </section>
 
       <!-- Table Section -->
       <section id="tableSection" class="card" style="display: none;" aria-label="Simulation Customer Datasheet">
         <h2 class="section-title">Simulation Results</h2>
+        <p id="tableReplicationNote" class="help-text"></p>
         <div class="table-responsive">
           <table id="simulationTable">
             <thead>
@@ -266,6 +321,7 @@
           </table>
         </div>
         <div class="action-bar">
+          <button id="pdfReportBtn" class="btn btn-secondary" type="button">PRINT / SAVE PDF</button>
           <button class="btn btn-download" aria-label="Download Results as CSV">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <title>Download icon</title>
@@ -281,6 +337,12 @@
         <div class="chart-container">
           <h2 class="section-title">Gantt Chart</h2>
           <h3 id="ganttChartTitle" aria-live="polite">Server 1 (0.00%)</h3>
+          <div class="gantt-controls">
+            <label for="ganttZoom">Time window <output id="ganttZoomValue">100%</output></label>
+            <input id="ganttZoom" type="range" min="10" max="100" step="5" value="100" aria-label="Gantt chart visible time range">
+            <label for="ganttPan">Move through timeline <output id="ganttPanValue">Start</output></label>
+            <input id="ganttPan" type="range" min="0" max="90" step="1" value="0" aria-label="Gantt chart timeline position">
+          </div>
           <div class="gantt-wrapper">
             <div id="ganttChart" role="img" aria-label="Visual Gantt chart of server activity"></div>
             <div class="gantt-axis" id="ganttAxis" aria-hidden="true"></div>
@@ -330,6 +392,7 @@
             <canvas id="costBreakdownCanvas" role="img" aria-label="Bar chart showing breakdown of server vs waiting costs" aria-describedby="steadyStateSection"></canvas>
           </div>
         </div>
+        <p id="chartTextSummary" class="chart-text-summary" aria-live="polite"></p>
       </section>
     </main>
 

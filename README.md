@@ -12,8 +12,9 @@ A state-of-the-art **Discrete Event Simulation (DES)** tool designed for modelin
   - **General Arrival/Service Models**: G/G/1, G/G/c.
 - **Advanced Priority Systems**:
   - Support for **First-In-First-Out (FIFO)**.
-  - **Non-Preemptive Priority (NP)**: Higher priority customers jump the queue but don't interrupt service.
-  - **Preemptive Priority (PR)**: Higher priority customers can interrupt ongoing service sessions.
+  - **Non-Preemptive Priority (NP)**: P1 is highest; higher-priority customers move ahead in the waiting queue but do not interrupt active service.
+  - **Preemptive-Resume Priority (PR)**: Higher-priority customers can interrupt service; the interrupted customer resumes later.
+  - Configurable P1/P2/P3 arrival shares that must total 100%.
 - **Integrated Theory Guide**:
   - Deep-dive educational content covering Kendall's Notation, distribution basics, and performance metrics.
   - Detailed mathematical breakdowns and real-world use cases for every supported model.
@@ -23,6 +24,7 @@ A state-of-the-art **Discrete Event Simulation (DES)** tool designed for modelin
   - **Multi-Server Gantt Charts**: Track server usage and idle patterns.
   - **Queue Timeline plots**: Visualize queue length fluctuations over time.
   - **Metric Breakdowns**: Detailed bars and scatter plots for Wait Time, Service Time, and Response Time.
+- **Experiment Tools**: Configurable priority mixes and class service rates, independent replications, warm-up periods, reproducible seeds, input presets, and CSV/JSON/printable report exports.
 
 ## 🌐 Professional SEO & Accessibility
 
@@ -47,7 +49,23 @@ The simulator is built using a **Discrete Event Simulation (DES)** engine implem
 - **State Management**: Uses a custom DES loop tracking arrivals and completion events to jump through simulation time efficiently.
 - **Distributions**: Supports Exponential (Poisson), Uniform, Deterministic, and Normal distributions using mathematical transforms (e.g., Box-Muller for Normal distribution).
 - **Stability Analysis**: Built-in stability checks ($\rho < 1$) for infinite capacity models to ensure physical feasibility.
-- **Precision Handling**: Implements floating-point precision guards (`Math.max(0, ...)` logic) to ensure accurate time metric reporting.
+- **Precision Handling**: Clamps reported waiting and duration metrics against small floating-point negatives.
+- **Time Units**: Arrival and service rates are per hour. Simulation times and warm-up are in hours; both cost rates are dollars per hour.
+- **Reproducibility**: An optional 32-bit seed is used to create a reproducible seed sequence across independent replications.
+- **Warm-up**: Arrivals before the configured warm-up time initialize the queue but are omitted from reported customer-level metrics.
+- **Priority Classes**: P1/P2/P3 arrival shares must total 100%; optional per-class service rates override the shared rate.
+- **Analytical Limits**: Priority disciplines and per-class service rates are not represented in theoretical results; M/G/c and G/G/c use the Allen–Cunneen approximation.
+
+### Example presets
+
+- **Bank branch**: M/M/3 with 2.4 arrivals/hour, 1.2 services/hour per server, exponential distributions, and FIFO.
+- **Call center**: M/G/5 with 3 arrivals/hour, 0.8 services/hour per server, exponential arrivals, uniform service times, non-preemptive priority, and a 20/30/50 P1/P2/P3 mix.
+
+Presets are starting examples; adjust rates, shares, and costs to fit the system being modeled.
+
+## 🧰 Local Development
+
+This is a static site with no package installation or build step. Open `index.html` directly or serve the project directory with a local static file server. Run automated checks with `node --test test/simulation.test.cjs`. See [SMOKE_CHECKS.md](SMOKE_CHECKS.md) for manual browser checks before publishing.
 
 ## 🎨 UI/UX Design
 

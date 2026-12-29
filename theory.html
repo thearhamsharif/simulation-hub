@@ -262,6 +262,11 @@
       <!-- Model Specific Formulas -->
       <section class="theory-section" aria-labelledby="formula-title">
         <h3 class="section-title" id="formula-title">Core Performance Formulas</h3>
+        <div class="highlight-box">
+          <h4>How to read the simulator's theoretical results</h4>
+          <p>The M/M/1, M/M/c, M/M/1/K, and M/M/c/K values use their standard steady-state formulas. M/G/1 and M/D/1 use Pollaczek–Khinchine with the selected service-time moments. M/G/c and G/G/c values use the Allen–Cunneen approximation. The formulas do not account for priority scheduling; the discrete-event simulation does.</p>
+          <p>All rates are per hour, so times are in hours. The normal distribution uses a positive-truncated normal sample with standard deviation set to 20% of its untruncated mean.</p>
+        </div>
         <div class="theory-grid" role="list">
           <!-- M/M/1 -->
           <div class="formula-card">

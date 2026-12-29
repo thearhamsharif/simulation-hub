@@ -4,6 +4,44 @@ document.getElementById('queuingModel').addEventListener('change', onModelChange
 onModelChange(); // Initialize labels
 
 let lastSimulationSettings = null;
+let lastSimulationBundle = null;
+let lastSimulationSummary = null;
+let currentGanttOccupancy = [];
+
+document.getElementById('presetSelect').addEventListener('change', (event) => {
+  if (event.target.value) applyInputPreset(event.target.value);
+  event.target.value = '';
+});
+
+function applyInputPreset(name) {
+  const presets = {
+    bank: { model: 'MMC', servers: 3, customers: 100, lambda: 2.4, mu: 1.2, arrival: 'EXPO', service: 'EXPO', priority: 'FIFO', p1: 34, p2: 33, p3: 33, serverCost: 45, waitCost: 18 },
+    callCenter: { model: 'MGC', servers: 5, customers: 100, lambda: 3, mu: 0.8, arrival: 'EXPO', service: 'UNIF', priority: 'NP', p1: 20, p2: 30, p3: 50, serverCost: 35, waitCost: 25 }
+  };
+  const preset = presets[name];
+  if (!preset) return;
+  document.getElementById('queuingModel').value = preset.model;
+  document.getElementById('serverCount').value = preset.servers;
+  document.getElementById('customerCount').value = preset.customers;
+  document.getElementById('lambda').value = preset.lambda;
+  document.getElementById('mu').value = preset.mu;
+  document.getElementById('arrivalDist').value = preset.arrival;
+  document.getElementById('serviceDist').value = preset.service;
+  document.getElementById('priorityModel').value = preset.priority;
+  document.getElementById('priority1Share').value = preset.p1;
+  document.getElementById('priority2Share').value = preset.p2;
+  document.getElementById('priority3Share').value = preset.p3;
+  document.getElementById('priority1Mu').value = '';
+  document.getElementById('priority2Mu').value = '';
+  document.getElementById('priority3Mu').value = '';
+  document.getElementById('serverCost').value = preset.serverCost;
+  document.getElementById('waitCost').value = preset.waitCost;
+  document.getElementById('randomSeed').value = '';
+  document.getElementById('replicationCount').value = 5;
+  document.getElementById('warmupTime').value = 0;
+  onModelChange();
+  showSuccess(`${name === 'bank' ? 'Bank branch' : 'Call center'} example assumptions loaded.`);
+}
 
 // Set current year in footer
 const yearSpan = document.getElementById('current-year');
@@ -102,20 +140,28 @@ function runSimulation() {
   try {
     // 1. Define fields to validate
     const fields = [
-      { id: 'lambda', label: 'Arrival Rate (\u03BB)', type: 'float', min: 0.0001 },
-      { id: 'mu', label: 'Service Rate (\u03BC)', type: 'float', min: 0.0001 },
-      { id: 'serverCount', label: 'Server Count (c)', type: 'int', min: 1 },
+      { id: 'lambda', label: 'Arrival Rate (\u03BB)', type: 'float', min: 0.0001, max: 10000 },
+      { id: 'mu', label: 'Service Rate (\u03BC)', type: 'float', min: 0.0001, max: 10000 },
+      { id: 'serverCount', label: 'Server Count (c)', type: 'int', min: 1, max: 100 },
       { id: 'customerCount', label: 'Customer Count (N)', type: 'int', min: 1, max: 1000 },
       { id: 'randomSeed', label: 'Random Seed', type: 'int', min: 0, max: 4294967295, optional: true },
-      { id: 'serverCost', label: 'Server Cost', type: 'float', min: 0 },
-      { id: 'waitCost', label: 'Waiting Cost', type: 'float', min: 0 }
+      { id: 'replicationCount', label: 'Independent Replications', type: 'int', min: 1, max: 20 },
+      { id: 'warmupTime', label: 'Warm-up Time (hours)', type: 'float', min: 0, max: 10000 },
+      { id: 'priority1Share', label: 'P1 Arrivals (%)', type: 'int', min: 0, max: 100 },
+      { id: 'priority2Share', label: 'P2 Arrivals (%)', type: 'int', min: 0, max: 100 },
+      { id: 'priority3Share', label: 'P3 Arrivals (%)', type: 'int', min: 0, max: 100 },
+      { id: 'priority1Mu', label: 'P1 Service Rate (μ)', type: 'float', min: 0.0001, max: 10000, optional: true },
+      { id: 'priority2Mu', label: 'P2 Service Rate (μ)', type: 'float', min: 0.0001, max: 10000, optional: true },
+      { id: 'priority3Mu', label: 'P3 Service Rate (μ)', type: 'float', min: 0.0001, max: 10000, optional: true },
+      { id: 'serverCost', label: 'Server Cost', type: 'float', min: 0, max: 1000000 },
+      { id: 'waitCost', label: 'Waiting Cost', type: 'float', min: 0, max: 1000000 }
     ];
 
     // Only validate capacity if it's visible
     const model = document.getElementById('queuingModel').value;
     const capacityGroup = document.getElementById('capacityGroup');
     if (capacityGroup && capacityGroup.style.display !== 'none') {
-      fields.push({ id: 'capacity', label: 'System Capacity (K)', type: 'int', min: 1 });
+      fields.push({ id: 'capacity', label: 'System Capacity (K)', type: 'int', min: 1, max: 10000 });
     }
 
     const values = {};
@@ -161,6 +207,14 @@ function runSimulation() {
     const serverCount = values.serverCount;
     const customerCount = values.customerCount;
     const seed = values.randomSeed ?? null;
+    const replicationCount = values.replicationCount;
+    const warmupTime = values.warmupTime;
+    const priorityShares = { 1: values.priority1Share, 2: values.priority2Share, 3: values.priority3Share };
+    const priorityServiceRates = {
+      1: values.priority1Mu ?? mu,
+      2: values.priority2Mu ?? mu,
+      3: values.priority3Mu ?? mu
+    };
     const capacity = values.capacity || 999;
     const serverCostPH = values.serverCost;
     const waitCostPH = values.waitCost;
@@ -169,6 +223,19 @@ function runSimulation() {
     const serviceDist = document.getElementById('serviceDist').value;
     const priorityModel = document.getElementById('priorityModel').value;
 
+    if (values.priority1Share + values.priority2Share + values.priority3Share !== 100) {
+      showError('Priority shares for P1, P2, and P3 must add up to 100%.');
+      document.getElementById('priority1Share').focus();
+      return;
+    }
+
+    const estimatedArrivalsPerRun = customerCount + Math.ceil(lambda * warmupTime * 1.5) + 100;
+    if (estimatedArrivalsPerRun > 5000 || estimatedArrivalsPerRun * replicationCount > 40000) {
+      showError('This run is too large for the current safety limits. Reduce the customer count, warm-up time, arrival rate, or replication count.');
+      document.getElementById('warmupTime').focus();
+      return;
+    }
+
     if (capacity < serverCount && model.includes('K')) {
       showError("System capacity (K) cannot be less than the number of servers (c).");
       return;
@@ -176,7 +243,9 @@ function runSimulation() {
 
     // Stability Check (\u03C1 < 1) for Infinite Capacity Models
     const isFinite = model.includes('K');
-    const rho = lambda / (serverCount * mu);
+    const meanServicePerArrival = Object.keys(priorityShares).reduce((sum, priority) =>
+      sum + (priorityShares[priority] / 100) / priorityServiceRates[priority], 0);
+    const rho = lambda * meanServicePerArrival / serverCount;
 
     if (!isFinite && rho >= 1) {
       showError(`System is Unstable (\u03C1 = ${rho.toFixed(2)} \u2265 1).
@@ -194,8 +263,15 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
       arrivalDistribution: arrivalDist,
       serviceDistribution: serviceDist,
       priority: priorityModel,
+      priorityShares,
+      priorityServiceRates,
+      replications: replicationCount,
+      warmupTimeHours: warmupTime,
       capacity: isFinite ? capacity : 'Unlimited',
-      seed: seed === null ? 'Random (not specified)' : seed
+      serverCostPerHour: serverCostPH,
+      waitCostPerHour: waitCostPH,
+      baseSeed: seed,
+      effectiveSeeds: []
     };
 
     // Show result sections with simple display and optional fade
@@ -213,18 +289,85 @@ Please increase service rate (\u03BC) or increase number of servers (c).`);
     simulateBtn.innerText = "SIMULATING...";
 
     setTimeout(() => {
-      const simulationData = generateSimulationData(customerCount, lambda, mu, arrivalDist, serviceDist, serverCount, capacity, priorityModel, seed);
-      updateUI(simulationData, lambda, mu, arrivalDist, serviceDist, serverCount, capacity, serverCostPH, waitCostPH, customerCount);
-
-      simulateBtn.disabled = false;
-      simulateBtn.innerText = "SIMULATE";
-      showSuccess("Simulation completed successfully!");
+      try {
+        const effectiveSeeds = createSeedList(seed, replicationCount);
+        lastSimulationSettings.effectiveSeeds = effectiveSeeds;
+        lastSimulationSettings.baseSeed = effectiveSeeds[0];
+        lastSimulationSettings.seedWasAutoGenerated = seed === null;
+        document.getElementById('randomSeed').value = effectiveSeeds[0];
+        document.getElementById('effectiveSeedDisplay').textContent =
+          `Effective seeds: ${effectiveSeeds.map((runSeed, index) => `R${index + 1}=${runSeed}`).join(', ')}`;
+        const replications = effectiveSeeds.map((runSeed) => generateSimulationData(
+          customerCount, lambda, mu, arrivalDist, serviceDist, serverCount, capacity,
+          priorityModel, runSeed, priorityShares, warmupTime, priorityServiceRates
+        ));
+        const replicationSummary = summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime);
+        lastSimulationBundle = { settings: lastSimulationSettings, replications, summary: replicationSummary };
+        lastSimulationSummary = replicationSummary;
+        updateUI(replications[0], lambda, mu, arrivalDist, serviceDist, serverCount, capacity,
+          serverCostPH, waitCostPH, customerCount, replicationSummary);
+        simulateBtn.disabled = false;
+        simulateBtn.innerText = "SIMULATE";
+        showSuccess(`Simulation completed: ${replicationCount} replication${replicationCount === 1 ? '' : 's'}.`);
+      } catch (err) {
+        simulateBtn.disabled = false;
+        simulateBtn.innerText = "SIMULATE";
+        showError(err.message || "Simulation failed. Check the inputs and try again.");
+      }
     }, 500); // Small delay for UX feel
   } catch (err) {
     document.getElementById('simulateBtn').disabled = false;
     document.getElementById('simulateBtn').innerText = "SIMULATE";
     showError("An unexpected error occurred during simulation. Please check your inputs.");
   }
+}
+
+function createSeedList(baseSeed, count) {
+  let firstSeed = baseSeed;
+  if (firstSeed === null) {
+    if (globalThis.crypto?.getRandomValues) {
+      firstSeed = globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
+    } else {
+      firstSeed = Math.floor(Math.random() * 4294967296);
+    }
+  }
+  return Array.from({ length: count }, (_, index) => (firstSeed + index) >>> 0);
+}
+
+function summarizeReplications(replications, serverCount, serverCostPH, waitCostPH, warmupTime = 0) {
+  const metrics = replications.map((run) => {
+    const customers = run.customers;
+    const totalWait = customers.reduce((sum, customer) => sum + customer.waitTime, 0);
+    const totalTime = run.simulationEndTime ?? run.serverOccupancy.reduce((max, intervals) =>
+      Math.max(max, ...intervals.map(interval => interval.end)), 0);
+    const measuredDuration = Math.max(0, totalTime - warmupTime);
+    const busyTime = run.serverOccupancy.reduce((total, intervals) => total + intervals.reduce((sum, interval) =>
+      sum + (interval.type === 'idle' ? 0 : Math.max(0, interval.end - Math.max(interval.start, warmupTime))), 0), 0);
+    const totalServerCost = serverCount * serverCostPH * measuredDuration;
+    const totalWaitCost = totalWait * waitCostPH;
+    return {
+      avgWait: customers.length ? totalWait / customers.length : 0,
+      avgService: customers.length ? customers.reduce((sum, customer) => sum + customer.serviceTime, 0) / customers.length : 0,
+      avgTurnaround: customers.length ? customers.reduce((sum, customer) => sum + customer.turnaroundTime, 0) / customers.length : 0,
+      avgResponse: customers.length ? customers.reduce((sum, customer) => sum + customer.responseTime, 0) / customers.length : 0,
+      serverCost: totalServerCost,
+      waitCost: totalWaitCost,
+      totalCost: totalServerCost + totalWaitCost,
+      utilizationPct: measuredDuration ? (busyTime / (serverCount * measuredDuration)) * 100 : 0,
+      dropped: run.dropped
+    };
+  });
+  const summary = { count: metrics.length, runs: metrics, means: {}, standardDeviations: {} };
+  Object.keys(metrics[0] || {}).forEach((key) => {
+    const values = metrics.map(metric => metric[key]);
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const variance = values.length > 1
+      ? values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1)
+      : 0;
+    summary.means[key] = mean;
+    summary.standardDeviations[key] = Math.sqrt(variance);
+  });
+  return summary;
 }
 
 function createSeededRandom(seed) {
@@ -265,7 +408,7 @@ function getRandomFromDist(type, rate, random = Math.random) {
   }
 }
 
-function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel, seed = null) {
+function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers, capacity, priorityModel, seed = null, priorityShares = { 1: 34, 2: 33, 3: 33 }, warmupTime = 0, priorityServiceRates = { 1: mu, 2: mu, 3: mu }) {
   const random = seed === null ? Math.random : createSeededRandom(seed);
   let data = [];
   let dropped = 0;
@@ -279,18 +422,27 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
   // Pre-generate all arrivals to handle sorting/interruption logic
   let arrivals = [];
   let tempTime = 0;
-  for (let i = 1; i <= n; i++) {
+  let measuredArrivals = 0;
+  const warmupArrivalAllowance = Math.ceil(lambda * warmupTime * 1.5) + 100;
+  const maxArrivals = Math.min(5000, n + warmupArrivalAllowance);
+  while (measuredArrivals < n && arrivals.length < maxArrivals) {
     const interArrival = getRandomFromDist(arrivalDist, lambda, random);
     tempTime += interArrival;
+    const draw = random() * 100;
+    const priority = draw < priorityShares[1] ? 1 : draw < priorityShares[1] + priorityShares[2] ? 2 : 3;
+    if (tempTime >= warmupTime) measuredArrivals++;
     arrivals.push({
-      id: i,
+      id: arrivals.length + 1,
       arrivalTime: tempTime,
-      priority: Math.floor(random() * 3) + 1,
-      serviceTime: getRandomFromDist(serviceDist, mu, random),
+      priority,
+      serviceTime: getRandomFromDist(serviceDist, priorityServiceRates[priority] || mu, random),
       remainingServiceTime: 0, // Initialized on arrival
       responseTime: -1,
       startTime: -1
     });
+  }
+  if (measuredArrivals < n) {
+    throw new Error('Warm-up could not reach the requested measured customer count within the 5,000-arrival safety limit. Reduce warm-up time or arrival rate.');
   }
 
   let eventQueue = [...arrivals];
@@ -298,7 +450,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
   let completedCount = 0;
 
   // Main DES Loop
-  while (completedCount < n && (eventQueue.length > 0 || waitingBuffer.length > 0 || serversStatus.some(s => s !== null))) {
+  while (completedCount < arrivals.length && (eventQueue.length > 0 || waitingBuffer.length > 0 || serversStatus.some(s => s !== null))) {
     // Jump time to next arrival if system is idle
     if (waitingBuffer.length === 0 && eventQueue.length > 0 && serversStatus.every(s => s === null)) {
       currentSimTime = Math.max(currentSimTime, eventQueue[0].arrivalTime);
@@ -348,7 +500,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
           }
         }
       } else {
-        dropped++;
+        if (incoming.arrivalTime >= warmupTime) dropped++;
         completedCount++;
       }
     }
@@ -404,7 +556,7 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
             label: `Cust ${finished.id} · P${finished.priority}`
           });
 
-          data.push(finished);
+          if (finished.arrivalTime >= warmupTime) data.push(finished);
           completedCount++;
           serversStatus[s] = null;
         }
@@ -415,11 +567,13 @@ function generateSimulationData(n, lambda, mu, arrivalDist, serviceDist, servers
   }
 
   data.sort((a, b) => a.id - b.id);
-  return { customers: data, serverOccupancy: serverOccupancy, dropped: dropped, queueTimeline: queueTimeline };
+  return { customers: data, serverOccupancy, dropped, queueTimeline, simulationEndTime: currentSimTime };
 }
 
-function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity, serverCostPH, waitCostPH, originalCustomerCount) {
+function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity, serverCostPH, waitCostPH, originalCustomerCount, replicationSummary = null) {
   const customers = data.customers;
+  const warmup = lastSimulationSettings?.warmupTimeHours || 0;
+  const measuredTimeline = data.queueTimeline.filter(point => point.time >= warmup);
 
   // 1. Update Metrics Cards
   const totalWait = customers.reduce((sum, c) => sum + c.waitTime, 0);
@@ -429,16 +583,31 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   const avgResponse = customers.length ? customers.reduce((sum, c) => sum + c.responseTime, 0) / customers.length : 0;
 
   // Cost calculation
-  const totalSimTime = customers.length ? Math.max(...customers.map(c => c.endTime)) : 0;
+  const totalSimTime = data.simulationEndTime ?? (customers.length ? Math.max(...customers.map(c => c.endTime)) : 0);
   const totalServerCost = (servers * serverCostPH * totalSimTime); // Simplistic cost over sim duration
   const totalWaitCost = (totalWait * waitCostPH);
-  const totalCost = totalServerCost + totalWaitCost;
+  const metrics = replicationSummary?.means || {
+    avgWait, avgService, avgTurnaround, avgResponse,
+    totalCost: totalServerCost + totalWaitCost,
+    serverCost: totalServerCost,
+    waitCost: totalWaitCost
+  };
 
-  document.getElementById('avgWaitTime').innerText = avgWait.toFixed(2);
-  document.getElementById('avgServiceTime').innerText = avgService.toFixed(2);
-  document.getElementById('avgTurnaroundTime').innerText = avgTurnaround.toFixed(2);
-  document.getElementById('avgResponseTime').innerText = avgResponse.toFixed(2);
-  document.getElementById('totalCostMetric').innerText = "$" + totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('avgWaitTime').innerText = metrics.avgWait.toFixed(2);
+  document.getElementById('avgServiceTime').innerText = metrics.avgService.toFixed(2);
+  document.getElementById('avgTurnaroundTime').innerText = metrics.avgTurnaround.toFixed(2);
+  document.getElementById('avgResponseTime').innerText = metrics.avgResponse.toFixed(2);
+  document.getElementById('totalCostMetric').innerText = "$" + metrics.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  document.getElementById('chartTextSummary').textContent =
+    `Text summary for the charts (first replication): ${customers.length} customers served, ${data.dropped} dropped, average wait ${avgWait.toFixed(2)} hours, average service ${avgService.toFixed(2)} hours, and maximum post-warm-up queue length ${measuredTimeline.reduce((max, point) => Math.max(max, point.length), 0)}.`;
+  document.getElementById('tableReplicationNote').textContent = replicationSummary
+    ? `Customer rows show replication 1 (${customers.length} served, ${data.dropped} dropped); dashboard metrics are means across ${replicationSummary.count} replications.`
+    : '';
+  if (replicationSummary) {
+    const sd = replicationSummary.standardDeviations;
+    document.getElementById('replicationSummary').textContent =
+      `${replicationSummary.count} independent replication(s). Mean ± sample SD: wait ${metrics.avgWait.toFixed(2)} ± ${sd.avgWait.toFixed(2)} h; dropped ${metrics.dropped.toFixed(2)} ± ${sd.dropped.toFixed(2)}; utilization ${metrics.utilizationPct.toFixed(2)} ± ${sd.utilizationPct.toFixed(2)}%. Customer metrics, utilization, and costs exclude the warm-up period.`;
+  }
 
   // 2. Theoretical Results
   const model = document.getElementById('queuingModel').value;
@@ -450,6 +619,19 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
     theory.unstable = true;
   }
 
+  const customClassRate = lastSimulationSettings && Object.values(lastSimulationSettings.priorityServiceRates || {})
+    .some(rate => Math.abs(rate - mu) > 1e-12);
+  const exactModel = !customClassRate && ['MM1', 'MMC', 'MM1K', 'MMCK', 'MG1', 'MD1'].includes(model);
+  const approximationText = exactModel
+    ? 'Formula status: exact steady-state result under the selected model assumptions (M/G/1 uses Pollaczek–Khinchine; M/D/1 has deterministic service).'
+    : customClassRate
+      ? 'Formula status: baseline estimate using the shared service rate; class-specific service rates and priority scheduling are excluded.'
+      : 'Formula status: Allen–Cunneen approximation for the selected multi-server/general-arrival model.';
+  const normalNote = arrivalDist === 'NORM' || serviceDist === 'NORM'
+    ? ' Normal samples are truncated at zero; the theoretical CV uses the configured 0.2 × mean spread, with a negligible truncation adjustment.'
+    : '';
+  document.getElementById('theoryAssumptions').textContent = `${approximationText}${normalNote} Priority discipline is not included in these formulas.`;
+
   const formatTheory = (val) => (isNaN(val) || !isFinite(val)) ? "0.00" : val.toFixed(2);
 
   document.getElementById('theoryUtilization').innerText = (theory.utilization * 100).toFixed(2) + "%" + (theory.unstable ? " (Unstable/Error)" : "");
@@ -459,7 +641,7 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   document.getElementById('theoryWs').innerText = formatTheory(theory.ws);
 
   // Update Dropped Card with Theoretical comparison
-  const simulatedDropped = data.dropped;
+  const simulatedDropped = replicationSummary ? metrics.dropped.toFixed(1) : data.dropped;
   const theoreticalDropped = (isNaN(theory.pk) || !isFinite(theory.pk)) ? "0.0" : (theory.pk * originalCustomerCount).toFixed(1);
   document.getElementById('droppedCount').innerHTML = `${simulatedDropped} <span style="font-size: 0.8rem; opacity: 0.7;">(Theory: ${theoreticalDropped})</span>`;
 
@@ -485,7 +667,7 @@ function updateUI(data, lambda, mu, arrivalDist, serviceDist, servers, capacity,
   renderGanttChart(data.serverOccupancy);
 
   // 5. Plots
-  renderPlots(customers, data.queueTimeline, totalServerCost, totalWaitCost);
+  renderPlots(customers, measuredTimeline, metrics.serverCost, metrics.waitCost);
 }
 
 function calculateTheoretical(model, lambda, mu, c, K, arrivalDist, serviceDist, theory) {
@@ -636,6 +818,7 @@ function factorial(n) {
 }
 
 function renderGanttChart(occupancy) {
+  currentGanttOccupancy = occupancy;
   const gantt = document.getElementById('ganttChart');
   const axis = document.getElementById('ganttAxis');
   const title = document.getElementById('ganttChartTitle');
@@ -651,7 +834,18 @@ function renderGanttChart(occupancy) {
     }
   });
 
-  const totalTime = maxEndTime || 1;
+  const fullTimeline = maxEndTime || 1;
+  const zoom = Number(document.getElementById('ganttZoom').value) || 100;
+  const pan = document.getElementById('ganttPan');
+  const maxPan = Math.max(0, 100 - zoom);
+  pan.max = maxPan;
+  if (Number(pan.value) > maxPan) pan.value = maxPan;
+  const panFraction = maxPan ? Number(pan.value) / maxPan : 0;
+  const totalTime = fullTimeline * zoom / 100;
+  const viewStart = (fullTimeline - totalTime) * panFraction;
+  const viewEnd = viewStart + totalTime;
+  document.getElementById('ganttZoomValue').value = `${zoom}%`;
+  document.getElementById('ganttPanValue').value = `${viewStart.toFixed(2)} h`;
 
   occupancy.forEach((serverItems, idx) => {
     const serverRow = document.createElement('div');
@@ -659,7 +853,7 @@ function renderGanttChart(occupancy) {
     serverRow.style.marginBottom = '10px';
 
     let busyTime = 0;
-    let cursor = 0;
+    let cursor = viewStart;
     const addIdleSegment = (start, end) => {
       const idleDuration = end - start;
       if (idleDuration <= 0) return;
@@ -672,8 +866,11 @@ function renderGanttChart(occupancy) {
     };
 
     serverItems.forEach(item => {
-      addIdleSegment(cursor, item.start);
-      const duration = item.end - item.start;
+      const visibleStart = Math.max(viewStart, item.start);
+      const visibleEnd = Math.min(viewEnd, item.end);
+      if (visibleEnd <= visibleStart) return;
+      addIdleSegment(cursor, visibleStart);
+      const duration = visibleEnd - visibleStart;
       const width = duration / totalTime * 100;
       const div = document.createElement('div');
       const priority = item.label.match(/P(\d+)/)?.[1] || '3';
@@ -682,14 +879,15 @@ function renderGanttChart(occupancy) {
       div.textContent = width >= 8 ? `C${item.label.match(/Cust (\d+)/)?.[1] || ''} · P${item.label.match(/P(\d+)/)?.[1] || ''}` : '';
       div.tabIndex = 0;
       div.setAttribute('role', 'img');
-      const detail = `Server ${idx + 1} | ${item.label} | ${item.start.toFixed(2)} to ${item.end.toFixed(2)} | Duration ${duration.toFixed(2)}`;
+      const fullDuration = item.end - item.start;
+      const detail = `Server ${idx + 1} | ${item.label} | ${item.start.toFixed(2)} to ${item.end.toFixed(2)} | Service duration ${fullDuration.toFixed(2)} hours`;
       div.setAttribute('aria-label', detail);
       div.title = detail;
       serverRow.appendChild(div);
       if (item.type === 'service' || item.type === 'preempted') busyTime += duration;
-      cursor = Math.max(cursor, item.end);
+      cursor = Math.max(cursor, visibleEnd);
     });
-    addIdleSegment(cursor, totalTime);
+    addIdleSegment(cursor, viewEnd);
 
     const rowLabel = document.createElement('div');
     rowLabel.style.fontSize = '0.7rem';
@@ -700,16 +898,22 @@ function renderGanttChart(occupancy) {
     gantt.appendChild(serverRow);
   });
 
-  title.innerText = `Multi-Server Usage Timeline (${occupancy.length} Servers)`;
+  title.innerText = `Multi-Server Usage Timeline (${occupancy.length} servers) · ${viewStart.toFixed(2)}–${viewEnd.toFixed(2)} h`;
 
-  for (let i = 0; i <= totalTime; i += Math.max(1, Math.floor(totalTime / 10))) {
+  for (let tickIndex = 0; tickIndex <= 10; tickIndex++) {
     const tick = document.createElement('div');
     tick.className = 'axis-tick';
-    tick.style.left = `${(i / totalTime * 100)}%`;
-    tick.innerText = i;
+    tick.style.left = `${tickIndex * 10}%`;
+    tick.innerText = (viewStart + totalTime * tickIndex / 10).toFixed(1);
     axis.appendChild(tick);
   }
 }
+
+document.getElementById('ganttZoom').addEventListener('input', () => {
+  document.getElementById('ganttPan').max = Math.max(0, 100 - Number(document.getElementById('ganttZoom').value));
+  renderGanttChart(currentGanttOccupancy);
+});
+document.getElementById('ganttPan').addEventListener('input', () => renderGanttChart(currentGanttOccupancy));
 
 function renderPlots(customers, queueTimeline, serverCost, waitCost) {
   const ids = customers.map(c => c.id);
@@ -1001,13 +1205,40 @@ function drawScatterPlot(ctx, customers) {
   ctx.fillText("End Time", 740, 97);
 }
 
-// Download simulation settings and result table as a properly escaped CSV.
+function downloadBlob(filename, content, mimeType) {
+  const blobUrl = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
+function filenameTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+function getRunFilename(extension) {
+  const model = lastSimulationSettings?.model || 'simulation';
+  return `simulation-${model}-${filenameTimestamp()}.${extension}`;
+}
+
+// Download summary, settings, and customer data as a quoted CSV.
 document.querySelector('.btn-download').addEventListener('click', () => {
   const table = document.getElementById('simulationTable');
   const csv = [['Simulation Setting', 'Value']];
   if (lastSimulationSettings) {
-    Object.entries(lastSimulationSettings).forEach(([key, value]) => csv.push([key, value]));
-    csv.push(['Dropped customers', document.getElementById('droppedCount').innerText]);
+    Object.entries(lastSimulationSettings).forEach(([key, value]) => {
+      csv.push([key, value && typeof value === 'object' ? JSON.stringify(value) : value]);
+    });
+  }
+  csv.push([], ['Summary Metric', 'Mean', 'Sample SD']);
+  if (lastSimulationSummary) {
+    Object.keys(lastSimulationSummary.means).forEach((key) => {
+      csv.push([key, lastSimulationSummary.means[key], lastSimulationSummary.standardDeviations[key]]);
+    });
   }
   csv.push([], ['Customer Results']);
   for (let i = 0; i < table.rows.length; i++) {
@@ -1016,18 +1247,101 @@ document.querySelector('.btn-download').addEventListener('click', () => {
     for (let j = 0; j < cells.length; j++) row.push(cells[j].innerText.trim());
     csv.push(row);
   }
-
   const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const csvContent = '\uFEFF' + csv.map(row => row.map(escapeCsv).join(',')).join('\r\n');
-  const blobUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.setAttribute('href', blobUrl);
-  link.setAttribute('download', 'simulation_results.csv');
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  downloadBlob(getRunFilename('csv'), csvContent, 'text/csv;charset=utf-8');
 });
+
+document.getElementById('saveJsonBtn').addEventListener('click', () => {
+  if (!lastSimulationBundle) {
+    showError('Run a simulation before saving settings and results.');
+    return;
+  }
+  downloadBlob(getRunFilename('json'), JSON.stringify({ version: 1, ...lastSimulationBundle }, null, 2), 'application/json');
+});
+
+document.getElementById('loadJsonBtn').addEventListener('click', () => document.getElementById('loadJsonInput').click());
+document.getElementById('loadJsonInput').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  if (file.size > 20 * 1024 * 1024) {
+    showError('JSON file is larger than the 20 MB limit.');
+    return;
+  }
+  try {
+    const bundle = JSON.parse(await file.text());
+    const settings = bundle.settings;
+    if (bundle.version !== 1 || !settings || !Array.isArray(bundle.replications) || !bundle.summary?.means) {
+      throw new Error('This file is not a supported Simulation Hub JSON export.');
+    }
+    applySavedSettings(settings);
+    document.getElementById('effectiveSeedDisplay').textContent =
+      `Effective seeds: ${(settings.effectiveSeeds || []).map((runSeed, index) => `R${index + 1}=${runSeed}`).join(', ')}`;
+    lastSimulationSettings = settings;
+    lastSimulationBundle = bundle;
+    lastSimulationSummary = bundle.summary;
+    const sections = ['metricsSection', 'tableSection', 'chartsSection', 'steadyStateSection'];
+    sections.forEach(id => { document.getElementById(id).style.display = id === 'metricsSection' ? 'grid' : 'block'; });
+    updateUI(bundle.replications[0], settings.arrivalRate, settings.serviceRate,
+      settings.arrivalDistribution, settings.serviceDistribution, settings.servers,
+      settings.capacity === 'Unlimited' ? 999 : settings.capacity,
+      settings.serverCostPerHour, settings.waitCostPerHour, settings.customers, bundle.summary);
+    showSuccess('Saved settings and results loaded.');
+  } catch (error) {
+    showError(error.message || 'Could not load this JSON file.');
+  }
+});
+
+function applySavedSettings(settings) {
+  const setValue = (id, value) => { if (value !== undefined && value !== null) document.getElementById(id).value = value; };
+  setValue('queuingModel', settings.model);
+  onModelChange();
+  setValue('serverCount', settings.servers);
+  setValue('customerCount', settings.customers);
+  setValue('lambda', settings.arrivalRate);
+  setValue('mu', settings.serviceRate);
+  setValue('arrivalDist', settings.arrivalDistribution);
+  setValue('serviceDist', settings.serviceDistribution);
+  setValue('priorityModel', settings.priority);
+  setValue('priority1Share', settings.priorityShares?.[1]);
+  setValue('priority2Share', settings.priorityShares?.[2]);
+  setValue('priority3Share', settings.priorityShares?.[3]);
+  [1, 2, 3].forEach(priority => {
+    const rate = settings.priorityServiceRates?.[priority];
+    document.getElementById(`priority${priority}Mu`).value = rate === undefined || rate === settings.serviceRate ? '' : rate;
+  });
+  setValue('replicationCount', settings.replications);
+  setValue('warmupTime', settings.warmupTimeHours);
+  setValue('capacity', settings.capacity === 'Unlimited' ? 999 : settings.capacity);
+  setValue('serverCost', settings.serverCostPerHour);
+  setValue('waitCost', settings.waitCostPerHour);
+  setValue('randomSeed', settings.baseSeed);
+}
+
+document.getElementById('pdfReportBtn').addEventListener('click', () => {
+  if (!lastSimulationBundle) {
+    showError('Run or load a simulation before creating a report.');
+    return;
+  }
+  const reportWindow = window.open('', '_blank');
+  if (!reportWindow) {
+    showError('Allow pop-ups for this page to open the printable report.');
+    return;
+  }
+  const chartImages = [...document.querySelectorAll('#chartsSection canvas')].map((canvas) =>
+    `<figure><img alt="${canvas.getAttribute('aria-label') || 'Simulation chart'}" src="${canvas.toDataURL('image/png')}"></figure>`).join('');
+  const settings = Object.entries(lastSimulationSettings).map(([key, value]) =>
+    `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(typeof value === 'object' ? JSON.stringify(value) : value)}</td></tr>`).join('');
+  reportWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(getRunFilename('pdf'))}</title><style>
+    body{font:14px Arial,sans-serif;color:#172033;margin:28px}h1,h2{color:#0f766e}.settings,.results{border-collapse:collapse;width:100%;margin:12px 0 24px}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}.metrics-grid{display:flex;flex-wrap:wrap;gap:8px}.metric-card{border:1px solid #cbd5e1;padding:10px;min-width:130px}.metric-card h3{font-size:12px;margin:0}.metric-card p{font-size:20px;margin:6px 0}figure{margin:16px 0;page-break-inside:avoid}figure img{max-width:100%;height:auto}.gantt-item{display:flex;align-items:center;justify-content:center;min-height:22px;color:white;overflow:hidden}.gantt-item.priority-1{--priority-color:#b91c1c;background:var(--priority-color)}.gantt-item.priority-2{--priority-color:#a16207;background:var(--priority-color)}.gantt-item.priority-3{--priority-color:#0f766e;background:var(--priority-color)}.gantt-item.preempted{background:repeating-linear-gradient(135deg,var(--priority-color) 0,var(--priority-color) 7px,#1e293b 7px,#1e293b 10px)}.gantt-item.idle{background:#e2e8f0}.gantt-chart{display:flex;min-width:760px;height:45px;overflow:hidden}.gantt-wrapper{overflow:hidden}@media print{button{display:none}}
+    </style></head><body><h1>Simulation Hub Report</h1><p>${escapeHtml(new Date().toLocaleString())}</p><h2>Settings</h2><table class="settings">${settings}</table><h2>Summary</h2>${document.getElementById('metricsSection').outerHTML}<p>${escapeHtml(document.getElementById('replicationSummary').textContent)}</p><h2>Gantt chart</h2>${document.querySelector('.gantt-wrapper').outerHTML}<h2>Charts</h2>${chartImages}<h2>Customer results (first replication)</h2>${document.getElementById('simulationTable').outerHTML}<script>window.onload=()=>window.print()</script></body></html>`);
+  reportWindow.document.close();
+});
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
 
 
 function showSuccess(message) {
@@ -1074,6 +1388,15 @@ function resetSimulation() {
   document.getElementById('serverCost').value = 50;
   document.getElementById('waitCost').value = 20;
   document.getElementById('randomSeed').value = '';
+  document.getElementById('effectiveSeedDisplay').textContent = '';
+  document.getElementById('replicationCount').value = 1;
+  document.getElementById('warmupTime').value = 0;
+  document.getElementById('priority1Share').value = 34;
+  document.getElementById('priority2Share').value = 33;
+  document.getElementById('priority3Share').value = 33;
+  document.getElementById('priority1Mu').value = '';
+  document.getElementById('priority2Mu').value = '';
+  document.getElementById('priority3Mu').value = '';
 
   onModelChange(); // Refresh label states
 
@@ -1086,6 +1409,12 @@ function resetSimulation() {
   // 3. Clear transient results
   document.querySelector('#simulationTable tbody').innerHTML = '';
   document.getElementById('totalCostMetric').innerText = '$0.00';
+  document.getElementById('replicationSummary').textContent = '';
+  document.getElementById('chartTextSummary').textContent = '';
+  document.getElementById('tableReplicationNote').textContent = '';
+  lastSimulationSettings = null;
+  lastSimulationBundle = null;
+  lastSimulationSummary = null;
 
   showNotification("Simulation reset to defaults.", "success");
 }
