@@ -117,36 +117,20 @@
             </select>
           </div>
           <div class="input-group">
+            <label for="presetSelect">Quick preset</label>
+            <select id="presetSelect">
+              <option value="">Choose an example…</option>
+              <option value="bank">Bank branch</option>
+              <option value="callCenter">Call center</option>
+            </select>
+          </div>
+          <div class="input-group">
             <label for="serverCount">Server (c)</label>
             <input type="number" id="serverCount" value="1" min="1" max="100" step="1" aria-label="Number of servers (maximum 100)">
           </div>
           <div class="input-group">
             <label for="customerCount">No. of Customers (N)</label>
             <input type="number" id="customerCount" value="10" min="1" max="1000" step="1" aria-label="Number of customers to simulate (maximum 1000)">
-          </div>
-          <div class="input-group">
-            <label for="randomSeed">Random Seed (optional)</label>
-            <input type="number" id="randomSeed" min="0" max="4294967295" step="1" placeholder="Leave blank for random" aria-describedby="seedHelp">
-            <span id="seedHelp" class="help-text">Use the same seed and settings to reproduce a simulation. Range: 0 to 4,294,967,295.</span>
-            <span id="effectiveSeedDisplay" class="help-text" aria-live="polite"></span>
-          </div>
-          <div class="input-group">
-            <label for="presetSelect">Input Preset</label>
-            <select id="presetSelect">
-              <option value="">Choose a preset…</option>
-              <option value="bank">Bank branch (example assumptions)</option>
-              <option value="callCenter">Call center (example assumptions)</option>
-            </select>
-          </div>
-          <div class="input-group">
-            <label for="replicationCount">Independent Replications</label>
-            <input type="number" id="replicationCount" value="1" min="1" max="20" step="1" aria-describedby="replicationHelp">
-            <span id="replicationHelp" class="help-text">1–20 runs. Metrics show the mean; the summary also reports standard deviation.</span>
-          </div>
-          <div class="input-group">
-            <label for="warmupTime">Warm-up Time (hours)</label>
-            <input type="number" id="warmupTime" value="0" min="0" max="10000" step="0.1" aria-describedby="warmupHelp">
-            <span id="warmupHelp" class="help-text">Arrivals before this time initialize the system and are excluded from reported metrics and costs.</span>
           </div>
           <div class="input-group">
             <label for="arrivalDist">Arrival Distribution</label>
@@ -167,76 +151,105 @@
             </select>
           </div>
           <div class="input-group">
-            <label for="lambda">
-              &lambda; (Arrival Rate)
-              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Average arrivals per hour</span>
-            </label>
+            <label for="lambda">&lambda; (Arrival Rate)</label>
             <input type="number" id="lambda" value="2" min="0.0001" max="10000" step="0.1" aria-label="Arrival rate per hour (lambda)">
+            <span class="help-text">Average arrivals per hour</span>
           </div>
           <div class="input-group">
-            <label for="mu">
-              &mu; (Service Rate)
-              <span class="help-text" style="display: block; font-size: 0.75rem; color: var(--light-text); font-weight: 400;">Average services per hour</span>
-            </label>
+            <label for="mu">&mu; (Service Rate)</label>
             <input type="number" id="mu" value="3" min="0.0001" max="10000" step="0.1" aria-label="Service rate per hour (mu)">
-          </div>
-          <div id="capacityGroup" class="input-group">
-            <label for="capacity">System Capacity (K)</label>
-            <input type="number" id="capacity" value="999" min="1" max="10000" step="1" aria-label="Maximum system capacity (maximum 10000)">
-          </div>
-          <div class="input-group">
-            <label for="priorityModel">Priority System</label>
-            <select id="priorityModel" aria-label="Select priority queuing model">
-              <option value="FIFO"><abbr title="First-In, First-Out">FIFO</abbr> (No Priority)</option>
-              <option value="NP">Non-Preemptive Priority</option>
-              <option value="PR">Preemptive Priority</option>
-            </select>
-            <span class="help-text">P1 is highest. Preemptive priority pauses lower-priority service and resumes it later; non-preemptive priority waits for active service to finish.</span>
-          </div>
-          <div class="input-group">
-            <label for="priority1Share">P1 Arrivals (%)</label>
-            <input type="number" id="priority1Share" value="34" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 1">
-          </div>
-          <div class="input-group">
-            <label for="priority2Share">P2 Arrivals (%)</label>
-            <input type="number" id="priority2Share" value="33" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 2">
-          </div>
-          <div class="input-group">
-            <label for="priority3Share">P3 Arrivals (%)</label>
-            <input type="number" id="priority3Share" value="33" min="0" max="100" step="1" aria-label="Percent of arrivals assigned priority 3">
-            <span class="help-text">These three percentages must total 100%.</span>
-          </div>
-          <div class="input-group">
-            <label for="priority1Mu">P1 Service Rate (μ, optional)</label>
-            <input type="number" id="priority1Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
-          </div>
-          <div class="input-group">
-            <label for="priority2Mu">P2 Service Rate (μ, optional)</label>
-            <input type="number" id="priority2Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
-          </div>
-          <div class="input-group">
-            <label for="priority3Mu">P3 Service Rate (μ, optional)</label>
-            <input type="number" id="priority3Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
-            <span class="help-text">Blank uses the shared service rate. Priority-class rates are per hour.</span>
-          </div>
-          <div class="input-group">
-            <label for="serverCost">Server Cost ($/hr)</label>
-            <input type="number" id="serverCost" value="50" min="0" max="1000000" step="0.01" aria-label="Operational cost per server per hour">
-          </div>
-          <div class="input-group">
-            <label for="waitCost">Waiting Cost ($/hr)</label>
-            <input type="number" id="waitCost" value="20" min="0" max="1000000" step="0.01" aria-label="Customer waiting cost per hour">
-            <span class="help-text">Simulation time is in hours. Costs are applied only to the post-warm-up observation window.</span>
+            <span class="help-text">Average services per hour</span>
           </div>
         </div>
+
+        <details class="advanced-options">
+          <summary>Advanced settings <span>Priority, replications, warm-up, costs, and save/load</span></summary>
+          <div class="input-grid advanced-input-grid">
+            <div class="input-group">
+              <label for="randomSeed">Random Seed (optional)</label>
+              <input type="number" id="randomSeed" min="0" max="4294967295" step="1" placeholder="Leave blank for random" aria-describedby="seedHelp">
+              <span id="seedHelp" class="help-text">Leave blank for a new run; the generated seed appears here afterward.</span>
+              <span id="effectiveSeedDisplay" class="help-text" aria-live="polite"></span>
+            </div>
+            <div class="input-group">
+              <label for="replicationCount">Independent Replications</label>
+              <input type="number" id="replicationCount" value="1" min="1" max="20" step="1" aria-describedby="replicationHelp">
+              <span id="replicationHelp" class="help-text">1–20 runs. Metrics show the mean and sample standard deviation.</span>
+            </div>
+            <div class="input-group">
+              <label for="warmupTime">Warm-up Time (hours)</label>
+              <input type="number" id="warmupTime" value="0" min="0" max="10000" step="0.1" aria-describedby="warmupHelp">
+              <span id="warmupHelp" class="help-text">Earlier arrivals initialize the system; their metrics and costs are excluded.</span>
+            </div>
+            <div id="capacityGroup" class="input-group">
+              <label for="capacity">System Capacity (K)</label>
+              <input type="number" id="capacity" value="999" min="1" max="10000" step="1" aria-label="Maximum system capacity (maximum 10000)">
+            </div>
+            <div class="input-group">
+              <label for="priorityModel">Priority System</label>
+              <select id="priorityModel" aria-label="Select priority queuing model">
+                <option value="FIFO">FIFO (no priority)</option>
+                <option value="NP">Non-preemptive priority</option>
+                <option value="PR">Preemptive-resume priority</option>
+              </select>
+              <span class="help-text">P1 is highest. Preemptive service pauses and resumes later.</span>
+            </div>
+          </div>
+
+          <details class="nested-settings">
+            <summary>Priority mix and class service rates <span>Optional; shares must total 100%</span></summary>
+            <div class="input-grid">
+              <div class="input-group">
+                <label for="priority1Share">P1 Arrivals (%)</label>
+                <input type="number" id="priority1Share" value="34" min="0" max="100" step="1">
+              </div>
+              <div class="input-group">
+                <label for="priority2Share">P2 Arrivals (%)</label>
+                <input type="number" id="priority2Share" value="33" min="0" max="100" step="1">
+              </div>
+              <div class="input-group">
+                <label for="priority3Share">P3 Arrivals (%)</label>
+                <input type="number" id="priority3Share" value="33" min="0" max="100" step="1">
+              </div>
+              <div class="input-group">
+                <label for="priority1Mu">P1 Service Rate (μ, optional)</label>
+                <input type="number" id="priority1Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+              </div>
+              <div class="input-group">
+                <label for="priority2Mu">P2 Service Rate (μ, optional)</label>
+                <input type="number" id="priority2Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+              </div>
+              <div class="input-group">
+                <label for="priority3Mu">P3 Service Rate (μ, optional)</label>
+                <input type="number" id="priority3Mu" min="0.0001" max="10000" step="0.1" placeholder="Use shared μ">
+              </div>
+            </div>
+          </details>
+
+          <details class="nested-settings">
+            <summary>Cost assumptions <span>Rates are dollars per hour</span></summary>
+            <div class="input-grid">
+              <div class="input-group">
+                <label for="serverCost">Server Cost ($/hr)</label>
+                <input type="number" id="serverCost" value="50" min="0" max="1000000" step="0.01" aria-label="Operational cost per server per hour">
+              </div>
+              <div class="input-group">
+                <label for="waitCost">Waiting Cost ($/hr)</label>
+                <input type="number" id="waitCost" value="20" min="0" max="1000000" step="0.01" aria-label="Customer waiting cost per hour">
+              </div>
+            </div>
+            <p class="help-text">Simulation time is in hours. Costs apply only to the post-warm-up observation window.</p>
+          </details>
+          <div class="button-area file-actions">
+            <button id="saveJsonBtn" class="btn btn-secondary" type="button">SAVE JSON</button>
+            <button id="loadJsonBtn" class="btn btn-secondary file-button" type="button">LOAD JSON</button>
+            <input id="loadJsonInput" type="file" accept="application/json,.json" hidden>
+          </div>
+        </details>
+
         <div class="button-area">
           <button id="simulateBtn" class="btn btn-primary" aria-label="Run Simulation">SIMULATE</button>
           <button id="resetBtn" class="btn btn-secondary" aria-label="Reset All Inputs">RESET</button>
-        </div>
-        <div class="button-area file-actions">
-          <button id="saveJsonBtn" class="btn btn-secondary" type="button">SAVE JSON</button>
-          <button id="loadJsonBtn" class="btn btn-secondary file-button" type="button">LOAD JSON</button>
-          <input id="loadJsonInput" type="file" accept="application/json,.json" hidden>
         </div>
       </section>
 
@@ -302,6 +315,7 @@
       <section id="tableSection" class="card" style="display: none;" aria-label="Simulation Customer Datasheet">
         <h2 class="section-title">Simulation Results</h2>
         <p id="tableReplicationNote" class="help-text"></p>
+        <p class="table-scroll-hint">Swipe sideways to view all result columns.</p>
         <div class="table-responsive">
           <table id="simulationTable">
             <thead>
@@ -377,7 +391,7 @@
             <h3>Scatter Plot (Arrival vs End Time)</h3>
             <canvas id="scatterPlotCanvas" role="img" aria-label="Scatter plot showing arrival times vs completion times"></canvas>
           </div>
-          <div class="chart-card scatter-card">
+          <div class="chart-card scatter-card queue-timeline-card">
             <h3>Queue Length over Time</h3>
             <canvas id="queueTimelineCanvas" role="img" aria-label="Line chart showing number of customers in queue over time" aria-describedby="analytics-section-desc"></canvas>
           </div>
@@ -387,7 +401,7 @@
             <div class="ad-placeholder-text" aria-label="Second Native Ad Slot">Native Vertical Advertisement</div>
           </div>
           -->
-          <div class="chart-card scatter-card">
+          <div class="chart-card scatter-card cost-breakdown-card">
             <h3>Cost Breakdown (Server vs Waiting)</h3>
             <canvas id="costBreakdownCanvas" role="img" aria-label="Bar chart showing breakdown of server vs waiting costs" aria-describedby="steadyStateSection"></canvas>
           </div>
